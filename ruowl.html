@@ -1,0 +1,1261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ru + OWL Knowledge Fabric — CtrlAgent Architecture</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --border: #1e1e2e;
+    --accent: #e8ff47;
+    --accent2: #47ffe8;
+    --accent3: #ff4766;
+    --accent4: #b47fff;
+    --text: #e8e8f0;
+    --muted: #6b6b88;
+    --fail: #ff4766;
+    --pass: #47ffe8;
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', sans-serif;
+    overflow: hidden;
+  }
+
+  .deck { width: 100vw; height: 100vh; position: relative; }
+
+  .slide {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 52px 72px;
+    opacity: 0;
+    transform: translateX(60px);
+    transition: opacity 0.45s cubic-bezier(.4,0,.2,1), transform 0.45s cubic-bezier(.4,0,.2,1);
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .slide.active { opacity: 1; transform: translateX(0); pointer-events: all; }
+  .slide.exit { opacity: 0; transform: translateX(-60px); transition: opacity 0.3s ease, transform 0.3s ease; }
+
+  .slide::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(232,255,71,.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(232,255,71,.025) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+  }
+
+  /* NAV */
+  .nav {
+    position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 20px; z-index: 100;
+    background: rgba(17,17,24,.9); border: 1px solid var(--border);
+    padding: 10px 24px; border-radius: 100px; backdrop-filter: blur(12px);
+  }
+  .nav button {
+    background: none; border: none; color: var(--muted); cursor: pointer;
+    font-family: 'IBM Plex Mono', monospace; font-size: 18px;
+    padding: 4px 12px; border-radius: 6px; transition: color .2s, background .2s;
+  }
+  .nav button:hover { color: var(--accent); background: rgba(232,255,71,.08); }
+  .slide-counter { font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: var(--muted); min-width: 56px; text-align: center; }
+  .dot-track { display: flex; gap: 5px; flex-wrap: wrap; max-width: 200px; justify-content: center; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border); transition: background .3s, transform .3s; }
+  .dot.active { background: var(--accent); transform: scale(1.4); }
+
+  .key-hint { position: fixed; bottom: 36px; right: 48px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--muted); opacity: .5; }
+  .slide-num { position: absolute; top: 28px; right: 44px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--muted); letter-spacing: .1em; }
+
+  /* TYPOGRAPHY */
+  .label {
+    font-family: 'IBM Plex Mono', monospace; font-size: 11px;
+    letter-spacing: .18em; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 14px;
+  }
+  h1 { font-family: 'Space Grotesk', sans-serif; font-size: clamp(34px, 4vw, 58px); font-weight: 700; line-height: 1.1; letter-spacing: -.01em; }
+  h2 { font-family: 'Space Grotesk', sans-serif; font-size: clamp(22px, 2.8vw, 42px); font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
+  h3 { font-family: 'Space Grotesk', sans-serif; font-size: clamp(16px, 1.8vw, 24px); font-weight: 600; margin-bottom: 8px; }
+  p { font-size: 15px; line-height: 1.65; color: #b0b0c8; max-width: 680px; }
+  .accent  { color: var(--accent); }
+  .accent2 { color: var(--accent2); }
+  .accent3 { color: var(--accent3); }
+  .accent4 { color: var(--accent4); }
+
+  a { color: var(--accent2); text-decoration: none; border-bottom: 1px dashed rgba(71,255,232,.4); transition: border-color .2s; }
+  a:hover { border-color: var(--accent2); }
+
+  /* ── SHARED COMPONENTS ── */
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px 20px;
+  }
+  .card.green  { border-color: rgba(71,255,232,.25); background: rgba(71,255,232,.04); }
+  .card.yellow { border-color: rgba(232,255,71,.25); background: rgba(232,255,71,.04); }
+  .card.red    { border-color: rgba(255,71,102,.25); background: rgba(255,71,102,.04); }
+  .card.purple { border-color: rgba(180,127,255,.25); background: rgba(180,127,255,.04); }
+
+  .card h4 { font-family: 'Space Grotesk', sans-serif; font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+  .card p  { font-size: 12px; color: #7a7a9a; max-width: none; line-height: 1.5; }
+  .card .num { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: .1em; margin-bottom: 6px; }
+
+  .badge {
+    display: inline-block;
+    font-family: 'IBM Plex Mono', monospace; font-size: 10px;
+    padding: 2px 8px; border-radius: 100px; margin-top: 4px;
+  }
+  .badge-y { background: rgba(232,255,71,.12); border: 1px solid rgba(232,255,71,.3); color: var(--accent); }
+  .badge-c { background: rgba(71,255,232,.12); border: 1px solid rgba(71,255,232,.3); color: var(--accent2); }
+  .badge-r { background: rgba(255,71,102,.12); border: 1px solid rgba(255,71,102,.3); color: var(--accent3); }
+  .badge-p { background: rgba(180,127,255,.12); border: 1px solid rgba(180,127,255,.3); color: var(--accent4); }
+
+  .row { display: flex; align-items: center; gap: 0; }
+  .arr { color: var(--muted); padding: 0 6px; flex-shrink: 0; }
+  .abox {
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px;
+    background: #13131a; font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px; text-align: center; white-space: nowrap;
+  }
+  .abox.grpc   { border-color: rgba(232,255,71,.4);  color: var(--accent);  background: rgba(232,255,71,.05); }
+  .abox.cyan   { border-color: rgba(71,255,232,.35); color: var(--accent2); background: rgba(71,255,232,.04); }
+  .abox.red    { border-color: rgba(255,71,102,.35); color: #ffb3c0;       background: rgba(255,71,102,.05); }
+  .abox.purple { border-color: rgba(180,127,255,.35);color: var(--accent4); background: rgba(180,127,255,.05); }
+  .abox.orange { border-color: rgba(255,160,50,.35); color: #ffcc77;       background: rgba(255,160,50,.05); }
+  .abox.blue   { border-color: rgba(100,160,255,.35);color: #88aaff;       background: rgba(100,160,255,.05); }
+
+  /* ── SLIDE 1: TITLE ── */
+  #s1 {
+    background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(71,255,232,.06) 0%, transparent 70%);
+    text-align: center;
+    gap: 16px;
+  }
+  #s1 .sub { font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: var(--muted); max-width: 660px; line-height: 1.6; }
+  #s1 .meta { display: flex; gap: 28px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--muted); justify-content: center; }
+  #s1 .meta span { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  #s1 .meta strong { color: var(--text); font-size: 14px; }
+  .design-thesis {
+    max-width: 680px;
+    background: rgba(71,255,232,.05); border: 1px solid rgba(71,255,232,.2);
+    border-radius: 12px; padding: 14px 22px;
+    font-size: 13px; color: #99eee8; line-height: 1.55; text-align: center;
+  }
+  .design-thesis em { color: var(--accent); font-style: normal; font-weight: 600; }
+
+  /* ── SLIDE 2: EXECUTIVE SUMMARY ── */
+  #s2 {
+    background: radial-gradient(ellipse 80% 60% at 30% 50%, rgba(232,255,71,.04) 0%, transparent 70%);
+    align-items: flex-start; gap: 28px;
+  }
+  .exec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 1100px; }
+
+  /* ── SLIDE 3: CURRENT-STATE CONSTRAINTS ── */
+  #s3 {
+    background: radial-gradient(ellipse 80% 60% at 70% 50%, rgba(255,71,102,.05) 0%, transparent 70%);
+    align-items: flex-start; gap: 28px;
+  }
+  .constraints-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; max-width: 1100px; }
+  .keep-row {
+    display: flex; gap: 10px; flex-wrap: wrap; max-width: 1100px;
+    background: rgba(71,255,232,.04); border: 1px solid rgba(71,255,232,.2);
+    border-radius: 12px; padding: 14px 20px; align-items: center;
+  }
+  .keep-row .keep-label { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--accent2); letter-spacing: .1em; margin-right: 8px; }
+
+  /* ── SLIDE 4: THREE-PLANE OVERVIEW ── */
+  #s4 {
+    background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(180,127,255,.05) 0%, transparent 70%);
+    align-items: flex-start; gap: 28px;
+  }
+  .planes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: 100%; max-width: 1100px; }
+  .plane-card { border-radius: 14px; padding: 22px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .plane-card .plane-num { font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: .15em; margin-bottom: 2px; }
+  .plane-card h3 { font-size: 18px; margin-bottom: 4px; }
+  .plane-card ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+  .plane-card ul li { font-size: 12px; color: #7a7a9a; padding-left: 14px; position: relative; line-height: 1.4; }
+  .plane-card ul li::before { content: '→'; position: absolute; left: 0; color: var(--muted); }
+  .design-note { max-width: 1100px; background: rgba(232,255,71,.04); border: 1px solid rgba(232,255,71,.2); border-radius: 10px; padding: 12px 20px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #c8c864; }
+
+  /* ── SLIDE 5: TARGET ARCHITECTURE DIAGRAM ── */
+  #s5 {
+    background: radial-gradient(ellipse 80% 60% at 50% 50%, rgba(232,255,71,.03) 0%, transparent 70%);
+    gap: 20px; align-items: flex-start;
+  }
+  .arch-diagram {
+    width: 100%; max-width: 1100px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 22px 28px;
+    font-family: 'IBM Plex Mono', monospace; font-size: 11px;
+  }
+  .arch-row { display: flex; align-items: center; gap: 0; margin-bottom: 10px; flex-wrap: wrap; }
+  .arch-row-label { font-size: 10px; color: var(--muted); letter-spacing: .08em; min-width: 90px; margin-right: 8px; }
+  .arch-divider { width: 100%; height: 1px; background: var(--border); margin: 8px 0; }
+  .diagram-legend { display: flex; gap: 18px; margin-top: 12px; flex-wrap: wrap; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+  .legend-dot { width: 8px; height: 8px; border-radius: 2px; }
+
+  /* ── SLIDE 6: INGESTION REFINERY ── */
+  #s6 {
+    background: radial-gradient(ellipse 80% 60% at 40% 50%, rgba(232,255,71,.04) 0%, transparent 70%);
+    gap: 22px; align-items: flex-start;
+  }
+  .refinery-steps {
+    display: flex; align-items: flex-start; gap: 0;
+    width: 100%; max-width: 1100px;
+  }
+  .rs { flex: 1; position: relative; }
+  .rs-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 10px;
+    text-align: center; margin: 0 4px;
+  }
+  .rs-num { font-family: 'IBM Plex Mono', monospace; font-size: 9px; color: var(--muted); margin-bottom: 4px; }
+  .rs-name { font-family: 'Space Grotesk', sans-serif; font-size: 12px; font-weight: 700; color: var(--accent); margin-bottom: 3px; }
+  .rs-detail { font-size: 10px; color: var(--muted); line-height: 1.35; }
+  .rs-arrow { display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--muted); font-size: 16px; padding-top: 36px; }
+  .kafka-topics { display: flex; gap: 8px; flex-wrap: wrap; max-width: 1100px; }
+  .kafka-topic { font-family: 'IBM Plex Mono', monospace; font-size: 10px; padding: 4px 10px; background: rgba(255,160,50,.08); border: 1px solid rgba(255,160,50,.25); border-radius: 6px; color: #ffcc77; }
+
+  /* ── SLIDE 7: RUVECTOR ── */
+  #s7 {
+    background: radial-gradient(ellipse 80% 60% at 60% 40%, rgba(71,255,232,.05) 0%, transparent 70%);
+    align-items: flex-start; gap: 26px;
+  }
+  .rv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; max-width: 1100px; }
+
+  /* ── SLIDE 8: OWL TRUTH PLANE ── */
+  #s8 {
+    background: radial-gradient(ellipse 80% 60% at 40% 50%, rgba(180,127,255,.05) 0%, transparent 70%);
+    align-items: flex-start; gap: 26px;
+  }
+  .owl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 1100px; }
+  .owl-spectrum {
+    display: flex; align-items: center; gap: 0;
+    background: rgba(180,127,255,.04); border: 1px solid rgba(180,127,255,.2);
+    border-radius: 12px; padding: 14px 20px; width: 100%; max-width: 1100px;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+  .owl-step { flex: 1; text-align: center; }
+  .owl-step-name { font-size: 11px; color: var(--accent4); font-weight: 500; }
+  .owl-step-desc { font-size: 10px; color: var(--muted); margin-top: 3px; line-height: 1.3; }
+  .owl-arr { color: var(--muted); padding: 0 8px; flex-shrink: 0; }
+
+  /* ── SLIDE 9: KNOWLEDGE ATOM ── */
+  #s9 {
+    background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(255,160,50,.04) 0%, transparent 70%);
+    align-items: flex-start; gap: 26px;
+  }
+  .atom-diagram {
+    display: flex; gap: 20px; width: 100%; max-width: 1100px; align-items: flex-start;
+  }
+  .atom-center {
+    background: rgba(255,200,50,.06); border: 1px solid rgba(255,200,50,.3);
+    border-radius: 14px; padding: 20px 24px; min-width: 220px; text-align: center;
+  }
+  .atom-center h3 { color: #ffcc44; font-size: 18px; }
+  .atom-center .atom-invariant { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #ccaa44; margin-top: 8px; line-height: 1.5; }
+  .atom-fields { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .atom-field { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; }
+  .atom-field .af-key { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--accent); }
+  .atom-field .af-val { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.35; }
+
+  /* ── SLIDE 10: FOUR-LANE RETRIEVAL ── */
+  #s10 {
+    background: radial-gradient(ellipse 80% 60% at 50% 50%, rgba(71,255,232,.04) 0%, transparent 70%);
+    align-items: flex-start; gap: 22px;
+  }
+  .lanes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; width: 100%; max-width: 1100px; }
+  .lane {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px 14px;
+  }
+  .lane-num { font-family: 'IBM Plex Mono', monospace; font-size: 24px; font-weight: 700; margin-bottom: 8px; }
+  .lane h4 { font-family: 'Space Grotesk', sans-serif; font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+  .lane p { font-size: 11px; color: #7a7a9a; max-width: none; line-height: 1.5; }
+  .lane .latency { font-family: 'IBM Plex Mono', monospace; font-size: 10px; margin-top: 8px; }
+
+  /* ── SLIDE 11: PERFORMANCE & SCALING ── */
+  #s11 {
+    background: radial-gradient(ellipse 70% 60% at 50% 40%, rgba(232,255,71,.04) 0%, transparent 70%);
+    align-items: flex-start; gap: 24px;
+  }
+  .tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; max-width: 1100px; }
+  .tier { border-radius: 10px; padding: 16px 14px; text-align: center; }
+  .tier h4 { font-family: 'Space Grotesk', sans-serif; font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+  .tier .tier-tech { font-family: 'IBM Plex Mono', monospace; font-size: 10px; margin-bottom: 4px; }
+  .tier p { font-size: 11px; line-height: 1.4; max-width: none; }
+  .tier.hot  { background: rgba(255,71,102,.05); border: 1px solid rgba(255,71,102,.25); }
+  .tier.warm { background: rgba(255,160,50,.05); border: 1px solid rgba(255,160,50,.25); }
+  .tier.cool { background: rgba(71,255,232,.05); border: 1px solid rgba(71,255,232,.25); }
+  .tier.arch { background: rgba(100,160,255,.05); border: 1px solid rgba(100,160,255,.25); }
+  .scaling-rules { display: flex; gap: 10px; flex-wrap: wrap; max-width: 1100px; }
+  .sr { font-family: 'IBM Plex Mono', monospace; font-size: 11px; padding: 6px 14px; background: rgba(232,255,71,.06); border: 1px solid rgba(232,255,71,.2); border-radius: 8px; color: var(--accent); }
+
+  /* ── SLIDE 12: MULTI-TENANCY & SOVEREIGNTY ── */
+  #s12 {
+    background: radial-gradient(ellipse 80% 60% at 60% 50%, rgba(100,160,255,.04) 0%, transparent 70%);
+    align-items: flex-start; gap: 26px;
+  }
+  .tenancy-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; width: 100%; max-width: 1100px; }
+
+  /* ── SLIDE 13: SECURITY & GOVERNANCE ── */
+  #s13 {
+    background: radial-gradient(ellipse 80% 60% at 40% 50%, rgba(255,71,102,.04) 0%, transparent 70%);
+    align-items: flex-start; gap: 26px;
+  }
+  .gov-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 1100px; }
+  .fact-types { display: flex; gap: 12px; max-width: 1100px; width: 100%; }
+  .fact-type { flex: 1; border-radius: 10px; padding: 14px 16px; text-align: center; }
+  .fact-type h5 { font-family: 'Space Grotesk', sans-serif; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+  .fact-type p { font-size: 11px; max-width: none; line-height: 1.4; }
+
+  /* ── SLIDE 14: OPEN NOTEBOOK ── */
+  #s14 {
+    background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(180,127,255,.05) 0%, transparent 70%);
+    align-items: flex-start; gap: 26px;
+  }
+  .nb-types { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; width: 100%; max-width: 1100px; }
+  .nb { border-radius: 12px; padding: 18px 14px; }
+  .nb h4 { font-family: 'Space Grotesk', sans-serif; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .nb p { font-size: 11px; max-width: none; line-height: 1.4; }
+
+  /* ── SLIDE 15: MIGRATION ROADMAP ── */
+  #s15 {
+    background: radial-gradient(ellipse 80% 60% at 50% 50%, rgba(71,255,232,.04) 0%, transparent 70%);
+    align-items: flex-start; gap: 22px;
+  }
+  .phases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: 100%; max-width: 1100px; }
+  .phase { border-radius: 14px; padding: 22px 18px; }
+  .phase .phase-label { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: .12em; margin-bottom: 8px; }
+  .phase h4 { font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+  .phase ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+  .phase ul li { font-size: 12px; padding-left: 16px; position: relative; color: #8a8a9a; line-height: 1.4; }
+  .phase ul li::before { content: '→'; position: absolute; left: 0; }
+  .ad-row { display: flex; gap: 10px; flex-wrap: wrap; max-width: 1100px; }
+  .ad { font-family: 'IBM Plex Mono', monospace; font-size: 10px; padding: 5px 10px; border-radius: 6px; background: rgba(232,255,71,.06); border: 1px solid rgba(232,255,71,.2); color: var(--accent); }
+
+  /* ── SLIDE 16: RISK + SCENARIOS ── */
+  #s16 {
+    background: radial-gradient(ellipse 80% 60% at 40% 50%, rgba(255,71,102,.04) 0%, transparent 70%);
+    align-items: flex-start; gap: 26px;
+  }
+  .risk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 1100px; }
+  .scenario-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; max-width: 1100px; }
+  .scenario { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .scenario .sc-label { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: .1em; color: var(--accent4); margin-bottom: 6px; }
+  .scenario h5 { font-family: 'Space Grotesk', sans-serif; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+  .scenario p { font-size: 11px; color: #7a7a9a; max-width: none; line-height: 1.4; }
+
+  /* ── SLIDE 17: REFERENCES ── */
+  #s17 {
+    background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(71,255,232,.05) 0%, transparent 70%);
+    align-items: flex-start; gap: 24px;
+  }
+  .ref-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 1100px; }
+  .ref-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; }
+  .ref-card .ref-num { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--accent); letter-spacing: .1em; margin-bottom: 6px; }
+  .ref-card h5 { font-family: 'Space Grotesk', sans-serif; font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+  .ref-card p { font-size: 12px; color: #7a7a9a; max-width: none; line-height: 1.4; }
+  .ref-card a { font-size: 11px; }
+  .final-rec {
+    max-width: 1100px; width: 100%;
+    background: rgba(71,255,232,.05); border: 1px solid rgba(71,255,232,.2);
+    border-radius: 14px; padding: 16px 24px;
+    font-size: 14px; color: #99eee8; line-height: 1.65;
+  }
+  .final-rec strong { color: var(--accent); }
+
+  /* ── SLIDE 1: CONTRIBUTORS ── */
+  .contributors {
+    margin-top: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .contrib-names {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: .01em;
+  }
+
+  .contrib-tagline {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    font-style: italic;
+    letter-spacing: .04em;
+  }
+</style>
+</head>
+<body>
+
+<div class="deck">
+
+<!-- ══════════════════════════════ SLIDE 1 ══════════════════════════════ -->
+<section class="slide active" id="s1">
+  <div class="slide-num">01 / 17</div>
+  <div class="label">CTRL-AGENT · ARCHITECTURE RESEARCH</div>
+  <h1>Ru + OWL <span class="accent2">Knowledge Fabric</span><br>for <span class="accent">CtrlAgent</span></h1>
+  <p class="sub">Validation of the proposed architecture, end-to-end research synthesis, migration risks, and a practical program plan for a petabyte-scale ingestion and retrieval backbone.</p>
+  <div class="design-thesis">
+    Design thesis — the future stack should be <em>hybrid</em>.<br>
+    Logic enforces truth · Vector search provides speed · Notebook synthesis turns retrieval into an analyst-grade product.
+  </div>
+  <div class="meta">
+    <span><strong>25</strong>sections</span>
+    <span><strong>3</strong>planes</span>
+    <span><strong>3</strong>phases</span>
+    <span><strong>6</strong>architecture decisions</span>
+    <span><strong>Mar 2026</strong>status</span>
+  </div>
+  <div class="contributors">
+    <div class="contrib-names">
+      <span class="accent2">Satwik</span> &amp; <span class="accent">Pavan</span>
+    </div>
+    <div class="contrib-tagline">"Logic enforces truth · Pattern finds signal · Context becomes product."</div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 2 ══════════════════════════════ -->
+<section class="slide" id="s2">
+  <div class="slide-num">02 / 17</div>
+  <div class="label">EXECUTIVE SUMMARY</div>
+  <h2>What this architecture <span class="accent">approves</span> and what it <span class="accent3">flags</span></h2>
+  <div class="exec-grid">
+    <div class="card green">
+      <div class="num">✓ ALIGNED</div>
+      <h4>Preserve the Parsing Front Door</h4>
+      <p>Keep the existing document-parsing-service, Kafka event backbone, and gRPC service conventions intact. Replace only the fragmented storage and retrieval path — not the entire intake pipeline.</p>
+    </div>
+    <div class="card green">
+      <div class="num">✓ ALIGNED</div>
+      <h4>Staged Hybrid Architecture</h4>
+      <p>RuVector as the hot-path search and graph neighborhood engine. OWL + SHACL as the truth compiler and validation plane. Notebook synthesis as the analyst-facing product layer.</p>
+    </div>
+    <div class="card red">
+      <div class="num">⚠ FLAGGED</div>
+      <h4>Sub-Millisecond Retrieval Claims</h4>
+      <p>Cannot mean whole-system, cross-region, ontology-enriched answers over petabytes. Realistically means shard-local candidate retrieval, routing, or cache-hit lookup on narrowed sets.</p>
+    </div>
+    <div class="card red">
+      <div class="num">⚠ FLAGGED</div>
+      <h4>Vendor Claims Need Benchmarking</h4>
+      <p>Many RuVector claims cannot be accepted as production baselines without CtrlAgent-specific benchmarks. Accept capabilities that are proven inside your own workloads first.</p>
+    </div>
+    <div class="card yellow">
+      <div class="num">→ RIGHT OUTCOME</div>
+      <h4>Practical Path, Not Wholesale Rewrite</h4>
+      <p>28+ services, multiple PostgreSQL instances, Neo4j, Redis, Kafka, S3. Any architecture that assumes a wholesale rewrite is not practical. Insertion-friendly design wins.</p>
+    </div>
+    <div class="card yellow">
+      <div class="num">→ RIGHT OUTCOME</div>
+      <h4>Notebooks as the Product Artifact</h4>
+      <p>Instead of giving every agent a bag of chunks, give it a reusable, audited knowledge product — entity-centric, policy-centric, timeline-centric, with visible provenance.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 3 ══════════════════════════════ -->
+<section class="slide" id="s3">
+  <div class="slide-num">03 / 17</div>
+  <div class="label">CURRENT STATE · CONSTRAINTS</div>
+  <h2>What exists today in <span class="accent3">ctrl-agent</span></h2>
+  <div class="constraints-grid">
+    <div class="card red">
+      <div class="num">CONSTRAINT 01</div>
+      <h4>Fragmented Storage Layer</h4>
+      <p>PostgreSQL (multiple instances), Neo4j graph, Redis cache, Kafka event log, S3 object store — each managed independently with no unified retrieval plane.</p>
+    </div>
+    <div class="card red">
+      <div class="num">CONSTRAINT 02</div>
+      <h4>Qdrant Stub is Empty</h4>
+      <p>The vector indexing hook in output_worker.py is currently stubbed. Semantic retrieval is not yet wired to any index — this is the primary gap to close.</p>
+    </div>
+    <div class="card red">
+      <div class="num">CONSTRAINT 03</div>
+      <h4>No Ontology Validation</h4>
+      <p>Inferred facts, asserted facts, and mined patterns are not distinguished. No SHACL shape validation exists on ingested content. Policy classification is manual.</p>
+    </div>
+    <div class="card">
+      <div class="num">ASSET 01</div>
+      <h4>Document Parsing Service ✓</h4>
+      <p>gRPC entry door, SHA-256 dedup, chunking, seam dedup (3 layers), canonical block JSON output. This is the ingestion front door — keep it.</p>
+    </div>
+    <div class="card">
+      <div class="num">ASSET 02</div>
+      <h4>Kafka Event Backbone ✓</h4>
+      <p>Already the async flow backbone. The refinery should emit new event types on top of it: PARSED_CHUNK_READY, SEMANTIC_ATOM_READY, VALIDATION_FAILED.</p>
+    </div>
+    <div class="card">
+      <div class="num">ASSET 03</div>
+      <h4>Chunking Model ✓</h4>
+      <p>25-page slices, parallel processing, seam dedup already useful for the new architecture. Enrich the output path, not replace the intake. This becomes the refinery input.</p>
+    </div>
+  </div>
+  <div class="keep-row">
+    <span class="keep-label">KEEP →</span>
+    <span class="badge badge-y">document-parsing-service</span>
+    <span class="badge badge-c">Kafka backbone</span>
+    <span class="badge badge-y">gRPC conventions</span>
+    <span class="badge badge-c">S3 object store</span>
+    <span class="badge badge-y">PostgreSQL control-plane stores</span>
+    <span class="badge badge-c">LangGraph runtime</span>
+    <span class="badge badge-y">Consul service discovery</span>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 4 ══════════════════════════════ -->
+<section class="slide" id="s4">
+  <div class="slide-num">04 / 17</div>
+  <div class="label">TARGET ARCHITECTURE · THREE-PLANE SYSTEM</div>
+  <h2>Three planes, <span class="accent4">one unified fabric</span></h2>
+  <div class="planes">
+    <div class="plane-card" style="background:rgba(232,255,71,.04);border:1px solid rgba(232,255,71,.25);">
+      <div class="plane-num" style="color:var(--accent);">PLANE 01</div>
+      <h3 style="color:var(--accent);">Ru Ingestion Plane</h3>
+      <ul>
+        <li>Receives canonical blocks from parsing service</li>
+        <li>Emits knowledge atoms + lineage</li>
+        <li>Entity and relation extraction</li>
+        <li>Ontology class mapping</li>
+        <li>Embedding generation</li>
+        <li>Policy detection and tagging</li>
+      </ul>
+      <span class="badge badge-y">hot-path write</span>
+    </div>
+    <div class="plane-card" style="background:rgba(71,255,232,.04);border:1px solid rgba(71,255,232,.25);">
+      <div class="plane-num" style="color:var(--accent2);">PLANE 02</div>
+      <h3 style="color:var(--accent2);">RuVector Retrieval Plane</h3>
+      <ul>
+        <li>Owns nearest-neighbor search (HNSW)</li>
+        <li>Metadata filtering on tenant shards</li>
+        <li>Graph neighborhood expansion</li>
+        <li>Adaptive compression tiers</li>
+        <li>Self-learning GNN reranking</li>
+        <li>Distributed coordination</li>
+      </ul>
+      <span class="badge badge-c">hot-path search</span>
+    </div>
+    <div class="plane-card" style="background:rgba(180,127,255,.04);border:1px solid rgba(180,127,255,.25);">
+      <div class="plane-num" style="color:var(--accent4);">PLANE 03</div>
+      <h3 style="color:var(--accent4);">OWL Truth Plane</h3>
+      <ul>
+        <li>Ontology registry with versioning</li>
+        <li>SHACL shape validation</li>
+        <li>OWL inference and reasoning traces</li>
+        <li>Contradiction detection</li>
+        <li>Governs predictive ontology expansion</li>
+        <li>Policy class enforcement</li>
+      </ul>
+      <span class="badge badge-p">truth compilation</span>
+    </div>
+  </div>
+  <div class="design-note">
+    ⚡ Logic enforces compliance and hierarchy · Pattern handles latent behavior · Context handles human-facing synthesis — collapsing these into one mechanism will underperform or become fragile.
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 5 ══════════════════════════════ -->
+<section class="slide" id="s5">
+  <div class="slide-num">05 / 17</div>
+  <div class="label">ARCHITECTURE DIAGRAM · PRACTICAL TARGET FLOW</div>
+  <h2>End-to-end flow using <span class="accent">existing service boundaries</span></h2>
+  <div class="arch-diagram">
+
+    <div class="arch-row">
+      <span class="arch-row-label" style="color:#888">SOURCE</span>
+      <div class="abox orange">Connector / Upload / API</div>
+      <span class="arr">→</span>
+      <div class="abox orange">S3-compatible<br>Object Store</div>
+      <span class="arr">→</span>
+      <div class="abox grpc">document-parsing-service<br><small>gRPC :50064</small></div>
+      <span class="arr">→</span>
+      <div class="abox grpc">Canonical Block JSON<br>+ Markdown output</div>
+    </div>
+
+    <div class="arch-divider"></div>
+
+    <div class="arch-row">
+      <span class="arch-row-label" style="color:#888">KAFKA</span>
+      <div class="abox orange">PARSED_CHUNK_READY</div>
+      <span class="arr">→</span>
+      <div class="abox orange">Refinery Workers<br><small>entity + relation extraction</small></div>
+      <span class="arr">→</span>
+      <div class="abox orange">SEMANTIC_ATOM_READY</div>
+      <span class="arr">→</span>
+      <div class="abox purple">OWL Validators<br><small>SHACL + inference</small></div>
+      <span class="arr">→</span>
+      <div class="abox orange">VALIDATION_FAILED<br>→ exception queue</div>
+    </div>
+
+    <div class="arch-divider"></div>
+
+    <div class="arch-row">
+      <span class="arch-row-label" style="color:#888">STORAGE</span>
+      <div class="abox cyan">Unified Storage Interceptor</div>
+      <span class="arr">→</span>
+      <div class="abox cyan">RuVector Index<br><small>atom + vector + anchor</small></div>
+      <span class="arr">→</span>
+      <div class="abox blue">PostgreSQL<br><small>control-plane</small></div>
+      <span class="arr">→</span>
+      <div class="abox orange">Lineage Manifest<br><small>RVF package</small></div>
+    </div>
+
+    <div class="arch-divider"></div>
+
+    <div class="arch-row">
+      <span class="arch-row-label" style="color:#888">RETRIEVAL</span>
+      <div class="abox cyan">SearchNeuroSymbolic<br><small>4-lane retrieval</small></div>
+      <span class="arr">→</span>
+      <div class="abox cyan">Reflex ANN (Lane 1)</div>
+      <span class="arr">→</span>
+      <div class="abox cyan">Graph Expansion (Lane 2)</div>
+      <span class="arr">→</span>
+      <div class="abox purple">OWL Validate (Lane 3)</div>
+      <span class="arr">→</span>
+      <div class="abox purple">Notebook Synthesis (Lane 4)</div>
+    </div>
+
+    <div class="diagram-legend">
+      <div class="legend-item"><div class="legend-dot" style="background:rgba(232,255,71,.7)"></div>gRPC service</div>
+      <div class="legend-item"><div class="legend-dot" style="background:rgba(71,255,232,.7)"></div>RuVector / retrieval</div>
+      <div class="legend-item"><div class="legend-dot" style="background:rgba(180,127,255,.7)"></div>OWL / truth plane</div>
+      <div class="legend-item"><div class="legend-dot" style="background:rgba(255,160,50,.7)"></div>Kafka / event flow</div>
+      <div class="legend-item"><div class="legend-dot" style="background:rgba(100,160,255,.7)"></div>PostgreSQL control-plane</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 6 ══════════════════════════════ -->
+<section class="slide" id="s6">
+  <div class="slide-num">06 / 17</div>
+  <div class="label">INGESTION REFINERY · SEVEN-STEP PIPELINE</div>
+  <h2>Distilling chunks into <span class="accent">stable knowledge atoms</span></h2>
+  <div class="refinery-steps">
+    <div class="rs"><div class="rs-box"><div class="rs-num">01</div><div class="rs-name">Land + Parse</div><div class="rs-detail">Connector → S3 → parsing-service → canonical block JSON</div></div></div>
+    <div class="rs-arrow">→</div>
+    <div class="rs"><div class="rs-box"><div class="rs-num">02</div><div class="rs-name">Canonicalize</div><div class="rs-detail">Normalize text, detect language, assign quality score and freshness</div></div></div>
+    <div class="rs-arrow">→</div>
+    <div class="rs"><div class="rs-box"><div class="rs-num">03</div><div class="rs-name">Extract</div><div class="rs-detail">Entities, relations, policy tags, embeddings, confidence scores</div></div></div>
+    <div class="rs-arrow">→</div>
+    <div class="rs"><div class="rs-box"><div class="rs-num">04</div><div class="rs-name">Map Ontology</div><div class="rs-detail">Assign OWL class anchors and semantic type to each atom</div></div></div>
+    <div class="rs-arrow">→</div>
+    <div class="rs"><div class="rs-box"><div class="rs-num">05</div><div class="rs-name">OWL Validate</div><div class="rs-detail">SHACL shapes check; rejected items → exception queue for human review</div></div></div>
+    <div class="rs-arrow">→</div>
+    <div class="rs"><div class="rs-box"><div class="rs-num">06</div><div class="rs-name">USI Write</div><div class="rs-detail">Unified Storage Interceptor writes atom, vector entry, anchor, lineage manifest</div></div></div>
+    <div class="rs-arrow">→</div>
+    <div class="rs"><div class="rs-box"><div class="rs-num">07</div><div class="rs-name">Materialize</div><div class="rs-detail">Pre-compute entity, policy, solution notebooks for high-value atoms</div></div></div>
+  </div>
+  <div style="max-width:1100px;width:100%">
+    <div class="label" style="margin-bottom:8px">KAFKA TOPICS — REPLAY-SAFE EVENT CONTRACT</div>
+    <div class="kafka-topics">
+      <span class="kafka-topic">PARSED_CHUNK_READY</span>
+      <span class="kafka-topic">SEMANTIC_ATOM_READY</span>
+      <span class="kafka-topic">ONTOLOGY_ASSERTION_READY</span>
+      <span class="kafka-topic">VALIDATION_FAILED</span>
+      <span class="kafka-topic">NOTEBOOK_MATERIALIZE_REQUEST</span>
+      <span class="kafka-topic">TENANT_REINDEX_REQUEST</span>
+    </div>
+    <p style="margin-top:10px;font-size:12px;color:var(--muted)">Keys: <code style="font-family:'IBM Plex Mono',monospace;color:var(--accent)">tenant_id + corpus_or_source_hash</code> — ensures idempotent replay and shard-local routing.</p>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 7 ══════════════════════════════ -->
+<section class="slide" id="s7">
+  <div class="slide-num">07 / 17</div>
+  <div class="label">RUVECTOR · RETRIEVAL ENGINE CAPABILITIES</div>
+  <h2>Hot-path search + <span class="accent2">graph neighborhood engine</span></h2>
+  <div class="rv-grid">
+    <div class="card green">
+      <div class="num">CORE CAPABILITY</div>
+      <h4>Collections + HNSW Index</h4>
+      <p>Vector collections with HNSW nearest-neighbor search. Metadata filtering on tenant shards before ANN computation. This is the production baseline to adopt first.</p>
+      <span class="badge badge-c">production-ready claim</span>
+    </div>
+    <div class="card green">
+      <div class="num">CORE CAPABILITY</div>
+      <h4>Graph Neighborhood Expansion</h4>
+      <p>Traverses entity-relation graphs adjacent to top-k vector candidates. Expands semantic context beyond raw embedding similarity. Acts as Lane 2 in retrieval pipeline.</p>
+      <span class="badge badge-c">useful for CtrlAgent</span>
+    </div>
+    <div class="card green">
+      <div class="num">CORE CAPABILITY</div>
+      <h4>Adaptive Compression Tiers</h4>
+      <p>PQ8, PQ4 quantization for warm vectors. Uncompressed NVMe for hot vectors. Object-backed manifests for archive tier. Maps to CtrlAgent's hot/warm/cool/archive storage policy.</p>
+      <span class="badge badge-c">adopt in Phase 2</span>
+    </div>
+    <div class="card green">
+      <div class="num">CORE CAPABILITY</div>
+      <h4>PostgreSQL Integration</h4>
+      <p>Existing PostgreSQL instances can participate as control-plane stores while RuVector takes over graph and vector workloads. No forced migration of service metadata or billing.</p>
+      <span class="badge badge-c">insertion-friendly</span>
+    </div>
+    <div class="card yellow">
+      <div class="num">VALUABLE BUT STAGED</div>
+      <h4>Self-Learning GNN Reranking</h4>
+      <p>Learns from query behavior, reorders candidates, improves ranking over time while preserving deterministic candidate generation. Use as reranker, not as the entire truth engine.</p>
+      <span class="badge badge-y">Phase 2 · shadow-mode first</span>
+    </div>
+    <div class="card yellow">
+      <div class="num">VALUABLE BUT STAGED</div>
+      <h4>RVF Knowledge Packages</h4>
+      <p>Immutable snapshots, branchable datasets, tamper-evident manifests. Best interpreted as lineage substrate for portable tenant snapshots — not a replacement for every storage system.</p>
+      <span class="badge badge-y">Phase 3 · experimental</span>
+    </div>
+  </div>
+  <p style="font-size:12px;color:var(--muted);max-width:1100px">
+    Reference: <a href="https://github.com/RuVectorDB/ruvector" target="_blank">RuVector GitHub Repository</a> · 
+    <a href="https://arxiv.org/abs/2310.03744" target="_blank">HNSW: Hierarchical Navigable Small World Graphs (arxiv.org)</a> · 
+    <a href="https://faiss.ai/" target="_blank">Meta FAISS — vector similarity search reference</a>
+  </p>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 8 ══════════════════════════════ -->
+<section class="slide" id="s8">
+  <div class="slide-num">08 / 17</div>
+  <div class="label">OWL · SHACL · GRAPH REASONING SPECTRUM</div>
+  <h2>Truth compilation — <span class="accent4">legislator, detective, synthesizer</span></h2>
+  <div class="owl-spectrum">
+    <div class="owl-step">
+      <div class="owl-step-name">LEGISLATOR</div>
+      <div class="owl-step-desc">OWL ontology<br>defines class hierarchy<br>and property constraints</div>
+    </div>
+    <div class="owl-arr">→</div>
+    <div class="owl-step">
+      <div class="owl-step-name">DETECTIVE</div>
+      <div class="owl-step-desc">SHACL shapes<br>validate incoming atoms<br>against defined rules</div>
+    </div>
+    <div class="owl-arr">→</div>
+    <div class="owl-step">
+      <div class="owl-step-name">REASONER</div>
+      <div class="owl-step-desc">OWL inference<br>derives new facts<br>from existing triples</div>
+    </div>
+    <div class="owl-arr">→</div>
+    <div class="owl-step">
+      <div class="owl-step-name">VALIDATOR</div>
+      <div class="owl-step-desc">Rejection queue for<br>constraint violations<br>before persistence</div>
+    </div>
+    <div class="owl-arr">→</div>
+    <div class="owl-step">
+      <div class="owl-step-name">SYNTHESIZER</div>
+      <div class="owl-step-desc">Evidence-linked<br>notebook with<br>visible reasoning traces</div>
+    </div>
+  </div>
+  <div class="owl-grid">
+    <div class="card purple">
+      <div class="num">OWL — WEB ONTOLOGY LANGUAGE</div>
+      <h4>Inferred Truth Layer</h4>
+      <p>Defines class hierarchy, property restrictions, and axioms. OWL reasoners (e.g. HermiT, Pellet) derive new triples from existing ones. If Policy → hasJurisdiction → EU, then GDPRPolicy subclass automatically applies.</p>
+      <a href="https://www.w3.org/OWL/" target="_blank" style="font-size:11px">W3C OWL Specification →</a>
+    </div>
+    <div class="card purple">
+      <div class="num">SHACL — SHAPES CONSTRAINT LANGUAGE</div>
+      <h4>Validation and Shape Enforcement</h4>
+      <p>Defines shapes that RDF data must conform to. SHACL validation runs before any atom is committed to the index. Violations move to an exception queue rather than blocking the pipeline.</p>
+      <a href="https://www.w3.org/TR/shacl/" target="_blank" style="font-size:11px">W3C SHACL Specification →</a>
+    </div>
+    <div class="card purple">
+      <div class="num">PREDICTIVE ONTOLOGY EXPANSION</div>
+      <h4>Governed Schema Evolution</h4>
+      <p>System observes repeated entity-relation neighborhoods and proposes candidate schema additions. Human approval required before ontology registry changes. Acts as a recommendation engine for knowledge engineers, not an autonomous mutator.</p>
+      <span class="badge badge-p">Phase 3 · governance required</span>
+    </div>
+    <div class="card purple">
+      <div class="num">PRACTICAL SCOPE FOR CTRAGENT</div>
+      <h4>Selective OWL on the Hot Path</h4>
+      <p>Full ontology reasoning is expensive. The right scope: validate policy-critical classes on ingestion, run inference selectively on small candidate sets during Lane 3 retrieval. Don't apply OWL universally — apply it narrowly where determinism matters.</p>
+      <a href="https://www.w3.org/TR/owl2-overview/" target="_blank" style="font-size:11px">OWL 2 Overview →</a>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 9 ══════════════════════════════ -->
+<section class="slide" id="s9">
+  <div class="slide-num">09 / 17</div>
+  <div class="label">KNOWLEDGE ATOM MODEL · UNIFIED SCHEMA</div>
+  <h2>The universal join key across <span class="accent">raw content</span>, <span class="accent2">vector search</span>, and <span class="accent4">formal semantics</span></h2>
+  <div class="atom-diagram">
+    <div class="atom-center">
+      <h3>Knowledge<br>Atom</h3>
+      <div class="atom-invariant">
+        INVARIANT:<br>
+        no vector without lineage;<br>
+        no inferred fact without<br>a reasoning trace.
+      </div>
+      <span class="badge badge-y" style="margin-top:12px">universal join key</span>
+    </div>
+    <div class="atom-fields">
+      <div class="atom-field">
+        <div class="af-key">atom_id</div>
+        <div class="af-val">Deterministic UUID from source span hash + tenant</div>
+      </div>
+      <div class="atom-field">
+        <div class="af-key">source_span</div>
+        <div class="af-val">Traceable back to exact chunk + page + block in original PDF</div>
+      </div>
+      <div class="atom-field">
+        <div class="af-key">ontology_anchors</div>
+        <div class="af-val">One or more OWL class IRIs that this atom instantiates</div>
+      </div>
+      <div class="atom-field">
+        <div class="af-key">embedding</div>
+        <div class="af-val">Dense vector in RuVector index, associated with compression tier</div>
+      </div>
+      <div class="atom-field">
+        <div class="af-key">policy_tags</div>
+        <div class="af-val">Jurisdiction, retention period, access tier, SHACL validation status</div>
+      </div>
+      <div class="atom-field">
+        <div class="af-key">confidence</div>
+        <div class="af-val">Extraction confidence score; distinguishes asserted vs inferred facts</div>
+      </div>
+      <div class="atom-field">
+        <div class="af-key">lineage_manifest</div>
+        <div class="af-val">RVF tamper-evident manifest; forward pointer to notebooks</div>
+      </div>
+      <div class="atom-field">
+        <div class="af-key">tenant_ns</div>
+        <div class="af-val">Tenant namespace for physical + logical isolation at query time</div>
+      </div>
+    </div>
+  </div>
+  <p style="font-size:12px;color:var(--muted);max-width:1100px">
+    Schema reference: <a href="https://www.w3.org/TR/rdf-schema/" target="_blank">RDF Schema (W3C)</a> · 
+    <a href="https://json-ld.org/" target="_blank">JSON-LD — structured data on the web</a> · 
+    <a href="https://www.w3.org/TR/sparql11-overview/" target="_blank">SPARQL 1.1 Query Language</a>
+  </p>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 10 ══════════════════════════════ -->
+<section class="slide" id="s10">
+  <div class="slide-num">10 / 17</div>
+  <div class="label">RETRIEVAL ENGINE · FOUR-LANE DESIGN</div>
+  <h2>Staged so latency-critical work happens <span class="accent2">before</span> heavy reasoning</h2>
+  <div class="lanes">
+    <div class="lane" style="border-color:rgba(71,255,232,.3)">
+      <div class="lane-num" style="color:var(--accent2)">01</div>
+      <h4 style="color:var(--accent2)">Reflex Retrieval</h4>
+      <p>ANN search on a narrowed tenant shard set, combined with metadata filters (jurisdiction, date, type). Returns top-k candidates in sub-10ms on shard-local data.</p>
+      <div class="latency" style="color:var(--accent2)">⚡ &lt;10ms — hot path</div>
+    </div>
+    <div class="lane" style="border-color:rgba(232,255,71,.3)">
+      <div class="lane-num" style="color:var(--accent)">02</div>
+      <h4 style="color:var(--accent)">Graph Expansion</h4>
+      <p>Expands graph neighbors or semantic adjacencies of top-k candidates. Surfaces related entities, policies, or solution fragments not captured by pure vector similarity.</p>
+      <div class="latency" style="color:var(--accent)">⚡ +20-50ms — graph hop</div>
+    </div>
+    <div class="lane" style="border-color:rgba(180,127,255,.3)">
+      <div class="lane-num" style="color:var(--accent4)">03</div>
+      <h4 style="color:var(--accent4)">Selective OWL</h4>
+      <p>Runs OWL validation and inference only on the small expanded candidate set — not across the full corpus. Enforces compliance for policy-critical results and attaches reasoning traces.</p>
+      <div class="latency" style="color:var(--accent4)">⚡ +50-200ms — selective</div>
+    </div>
+    <div class="lane" style="border-color:rgba(255,160,50,.3)">
+      <div class="lane-num" style="color:#ffcc77">04</div>
+      <h4 style="color:#ffcc77">Notebook Synthesis</h4>
+      <p>Produces a synthesized notebook or answer artifact: executive summary, ontology-grounded facts, discovered patterns, contradictions, reasoning traces, source lineage, and next actions.</p>
+      <div class="latency" style="color:#ffcc77">⚡ pre-computed or &lt;2s</div>
+    </div>
+  </div>
+  <div class="card" style="max-width:1100px;width:100%;margin-top:4px">
+    <p style="font-size:13px;max-width:none;color:#99c8c8">
+      The key design rule: each lane adds context without blocking the previous lane's results. A simple agent query only uses Lanes 1-2. A compliance audit uses all four. The routing decision is injected by the <strong style="color:var(--accent2)">Unified Storage Interceptor</strong> based on query intent metadata.
+    </p>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 11 ══════════════════════════════ -->
+<section class="slide" id="s11">
+  <div class="slide-num">11 / 17</div>
+  <div class="label">PERFORMANCE · PETABYTE-SCALE STRATEGY</div>
+  <h2>Scale comes from <span class="accent">disciplined partitioning</span>, not a bigger machine</h2>
+  <div class="tiers">
+    <div class="tier hot">
+      <h4 style="color:#ff8899">Hot Tier</h4>
+      <div class="tier-tech">NVMe · uncompressed</div>
+      <p style="color:#cc8899">Active tenant vectors, recent documents, high-frequency policy classes. No quantization — full precision recall.</p>
+    </div>
+    <div class="tier warm">
+      <h4 style="color:#ffcc77">Warm Tier</h4>
+      <div class="tier-tech">SSD · PQ8 / PQ4</div>
+      <p style="color:#ccaa77">Less active corpora. Adaptive quantization (PQ8 or PQ4). 4-8× storage savings with &lt;5% recall loss on typical corpora.</p>
+    </div>
+    <div class="tier cool">
+      <h4 style="color:var(--accent2)">Cool Tier</h4>
+      <div class="tier-tech">Object Store · binary</div>
+      <p style="color:#77cccc">Historical documents. Binary quantization or full offload to S3-compatible store. Reloaded on-demand during reindex.</p>
+    </div>
+    <div class="tier arch">
+      <h4 style="color:#88aaff">Archive Tier</h4>
+      <div class="tier-tech">Object Store · RVF manifest</div>
+      <p style="color:#8899cc">Immutable RVF packages with lineage manifests. GDPR-compliant erasure supported via manifest revocation.</p>
+    </div>
+  </div>
+  <div style="max-width:1100px;width:100%">
+    <div class="label" style="margin-bottom:8px">SHARD KEY STRATEGY</div>
+    <div class="scaling-rules">
+      <span class="sr">tenant_id (first)</span>
+      <span class="sr">corpus / modality (second)</span>
+      <span class="sr">time_bucket (third)</span>
+      <span class="sr">write batching — strict</span>
+      <span class="sr">query routing — avoid irrelevant shards</span>
+    </div>
+    <p style="margin-top:12px;font-size:12px;color:var(--muted)">
+      Key benchmark targets: source-landing-to-searchable-atom latency · top-k retrieval under tenant filtering · notebook materialization time · reindex / replay behavior under failure.
+      Reference: <a href="https://www.pinecone.io/learn/vector-database/" target="_blank">Vector Database Architecture (Pinecone Learning)</a> · 
+      <a href="https://weaviate.io/developers/weaviate/concepts/vector-index" target="_blank">Weaviate HNSW + Flat Index Design</a>
+    </p>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 12 ══════════════════════════════ -->
+<section class="slide" id="s12">
+  <div class="slide-num">12 / 17</div>
+  <div class="label">MULTI-TENANCY · SOVEREIGNTY · COMPLIANCE</div>
+  <h2>Three levels of <span class="accent2">tenant isolation</span></h2>
+  <div class="tenancy-grid">
+    <div class="card green">
+      <div class="num">LEVEL 01 — PHYSICAL</div>
+      <h4>Dedicated Infrastructure</h4>
+      <p>Sovereign or regulated tenants may require dedicated Ru nodes or RVF export bundles inside an air-gapped zone. Physically separate NVMe, separate Kafka partition keys, separate object store buckets.</p>
+      <span class="badge badge-c">air-gap capable</span>
+    </div>
+    <div class="card green">
+      <div class="num">LEVEL 02 — LOGICAL</div>
+      <h4>Namespace Scoping</h4>
+      <p>Every atom, assertion, notebook, and vector row must be namespace-scoped by tenant. The <code style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--accent)">tenant_id</code> is the first shard key — ensures all reads are namespace-bounded before ANN computation.</p>
+      <span class="badge badge-c">query-time enforcement</span>
+    </div>
+    <div class="card green">
+      <div class="num">LEVEL 03 — POLICY</div>
+      <h4>ACL + Jurisdiction Filters</h4>
+      <p>Access control lists and jurisdiction filters must be injected before search execution — not as post-filters on results. This prevents cross-tenant data leakage in large shared clusters.</p>
+      <span class="badge badge-c">pre-filter, not post-filter</span>
+    </div>
+    <div class="card">
+      <div class="num">SOVEREIGN MODE</div>
+      <h4>Local-First Operation</h4>
+      <p>Prefer local object stores, local vector shards, local ontology registries. Federated query summaries allowed — raw cross-region data movement is not. RVF packages enable air-gapped export.</p>
+    </div>
+    <div class="card">
+      <div class="num">GDPR / RIGHT TO ERASURE</div>
+      <h4>Manifest Revocation</h4>
+      <p>RVF manifests can be revoked to implement right-to-erasure without full index rebuild. PostgreSQL control-plane tracks erasure requests; reindex sweep propagates tombstones to hot/warm tiers.</p>
+    </div>
+    <div class="card">
+      <div class="num">EXISTING ASSET</div>
+      <h4>CtrlAgent Already Tenant-Aware</h4>
+      <p>The existing parsing service already captures <code style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--accent)">account_id</code> and <code style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--accent)">agent_id</code> on every job. This discipline must propagate forward to every atom, notebook, and vector row.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 13 ══════════════════════════════ -->
+<section class="slide" id="s13">
+  <div class="slide-num">13 / 17</div>
+  <div class="label">SECURITY · LINEAGE · GOVERNANCE</div>
+  <h2>Provenance as a <span class="accent3">first-class system feature</span></h2>
+  <div class="fact-types">
+    <div class="fact-type" style="background:rgba(71,255,232,.04);border:1px solid rgba(71,255,232,.25)">
+      <h5 style="color:var(--accent2)">Asserted Facts</h5>
+      <p style="color:#7a9a9a;font-size:12px;max-width:none">Came directly from source text — extractable, traceable to span, confidence based on extraction model</p>
+    </div>
+    <div class="fact-type" style="background:rgba(180,127,255,.04);border:1px solid rgba(180,127,255,.25)">
+      <h5 style="color:var(--accent4)">Inferred Facts</h5>
+      <p style="color:#9a7a9a;font-size:12px;max-width:none">Derived by OWL reasoner from existing triples — must carry reasoning trace referencing the axiom applied</p>
+    </div>
+    <div class="fact-type" style="background:rgba(255,160,50,.04);border:1px solid rgba(255,160,50,.25)">
+      <h5 style="color:#ffcc77">Mined Patterns</h5>
+      <p style="color:#9a8a6a;font-size:12px;max-width:none">Statistical correlations discovered by GNN or embedding clustering — must be marked as pattern, never presented as ground truth</p>
+    </div>
+  </div>
+  <div class="gov-grid">
+    <div class="card red">
+      <div class="num">SECURITY</div>
+      <h4>Input Hashing + Job Metadata</h4>
+      <p>The parsing service already SHA-256 hashes inputs and tracks job metadata. Extend this lineage chain into the refinery: every atom's atom_id must derive from its source span hash + tenant namespace. Tamper-evident by construction.</p>
+    </div>
+    <div class="card red">
+      <div class="num">SECURITY</div>
+      <h4>Post-Quantum Signature Support</h4>
+      <p>RVF witness chains and post-quantum signature support are promising for portable integrity proofs, but should be treated as optional enhancements — not as a requirement for the production baseline. Benchmark integrity overhead first.</p>
+    </div>
+    <div class="card">
+      <div class="num">GOVERNANCE</div>
+      <h4>Ontology Registry with Versioning</h4>
+      <p>Ontology must have versioning, tenant overlays, and fail-closed mode only for narrow policy-critical classes. If the ontology is too abstract, teams bypass it. If too rigid, ingestion failure rates spike.</p>
+    </div>
+    <div class="card">
+      <div class="num">GOVERNANCE</div>
+      <h4>Audit Logs + Erasure Endpoint</h4>
+      <p>Audit log should record every query, every notebook materialization, every ontology assertion, and every schema change proposal. GDPR right-to-erasure endpoint propagates tombstones across all tiers via the lineage manifest graph.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 14 ══════════════════════════════ -->
+<section class="slide" id="s14">
+  <div class="slide-num">14 / 17</div>
+  <div class="label">OPEN-NOTEBOOK SYNTHESIS · ANALYST-GRADE PRODUCT LAYER</div>
+  <h2>Notebooks as the <span class="accent4">primary product artifact</span></h2>
+  <p style="max-width:1100px;font-size:15px;color:#b0b0c8;margin-bottom:4px">Instead of giving every agent a bag of raw chunks — give it a reusable, audited knowledge product. Not a clone of NotebookLM, but notebook synthesis as a first-class artifact. The system becomes meaningfully <em style="color:var(--accent4)">differentiated</em> here.</p>
+  <div class="nb-types">
+    <div class="nb" style="background:rgba(71,255,232,.04);border:1px solid rgba(71,255,232,.25)">
+      <h4 style="color:var(--accent2)">Entity-Centric</h4>
+      <p style="color:#7a9a9a;font-size:12px;max-width:none">All facts, appearances, relations, and contradictions about a specific entity (vendor, person, system) across the full corpus timeline.</p>
+    </div>
+    <div class="nb" style="background:rgba(255,71,102,.04);border:1px solid rgba(255,71,102,.25)">
+      <h4 style="color:#ffb3c0">Policy-Centric</h4>
+      <p style="color:#8a7a7a;font-size:12px;max-width:none">Policy clauses, jurisdiction mapping, retention period, prohibitions, extracted and validated against OWL policy classes.</p>
+    </div>
+    <div class="nb" style="background:rgba(232,255,71,.04);border:1px solid rgba(232,255,71,.25)">
+      <h4 style="color:var(--accent)">Solution-Centric</h4>
+      <p style="color:#9a9a7a;font-size:12px;max-width:none">BRD synthesis across documents, diagrams, transcripts, and policy artifacts. Links solution entities and timelines across ingestion events.</p>
+    </div>
+    <div class="nb" style="background:rgba(180,127,255,.04);border:1px solid rgba(180,127,255,.25)">
+      <h4 style="color:var(--accent4)">Timeline-Centric</h4>
+      <p style="color:#8a7a9a;font-size:12px;max-width:none">Cross-document timeline for a topic or solution. Surfaces contradictions and dependencies that emerged between ingestion events over time.</p>
+    </div>
+  </div>
+  <div class="card" style="max-width:1100px;width:100%">
+    <div class="num">NOTEBOOK ANATOMY</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
+      <span class="badge badge-y">Executive Summary</span>
+      <span class="badge badge-c">Ontology-grounded facts</span>
+      <span class="badge badge-p">Discovered patterns</span>
+      <span class="badge badge-r">Contradictions</span>
+      <span class="badge badge-y">Reasoning traces</span>
+      <span class="badge badge-c">Source lineage</span>
+      <span class="badge badge-p">Recommended next actions</span>
+      <span class="badge badge-r">Validation failures</span>
+    </div>
+  </div>
+  <p style="font-size:12px;color:var(--muted);max-width:1100px">
+    Inspired by: <a href="https://notebooklm.google.com/" target="_blank">Google NotebookLM</a> · 
+    <a href="https://arxiv.org/abs/2312.10997" target="_blank">Retrieval-Augmented Generation survey (arxiv.org)</a> · 
+    <a href="https://langchain.com" target="_blank">LangChain — agent orchestration framework</a>
+  </p>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 15 ══════════════════════════════ -->
+<section class="slide" id="s15">
+  <div class="slide-num">15 / 17</div>
+  <div class="label">MIGRATION ROADMAP · THREE PHASES</div>
+  <h2>Benchmark-first adoption — <span class="accent">no day-one rewrites</span></h2>
+  <div class="phases">
+    <div class="phase" style="background:rgba(71,255,232,.04);border:1px solid rgba(71,255,232,.25)">
+      <div class="phase-label" style="color:var(--accent2)">PHASE 1 · NOW</div>
+      <h4 style="color:var(--accent2)">Replace the Output Seam</h4>
+      <ul>
+        <li>Replace the Qdrant stub in output_worker.py</li>
+        <li>Introduce the Unified Storage Interceptor (USI)</li>
+        <li>Build the Refinery service (Python)</li>
+        <li>Emit PARSED_CHUNK_READY and SEMANTIC_ATOM_READY Kafka events</li>
+        <li>Wire OWL basic class validation for policy documents</li>
+        <li>Keep all PostgreSQL control-plane stores</li>
+      </ul>
+    </div>
+    <div class="phase" style="background:rgba(232,255,71,.04);border:1px solid rgba(232,255,71,.25)">
+      <div class="phase-label" style="color:var(--accent)">PHASE 2 · SOON (1 MONTH)</div>
+      <h4 style="color:var(--accent)">Scale + Notebook Layer</h4>
+      <ul>
+        <li>Multi-shard RuVector clusters with tenant routing</li>
+        <li>Hot / warm / cool storage tier policies</li>
+        <li>Notebook materialization service (entity + policy types)</li>
+        <li>Selective OWL validation on hot-path query Lane 3</li>
+        <li>GNN reranking in shadow mode (A/B vs HNSW baseline)</li>
+        <li>Benchmark scorecard: ingest throughput + retrieval latency</li>
+      </ul>
+    </div>
+    <div class="phase" style="background:rgba(180,127,255,.04);border:1px solid rgba(180,127,255,.25)">
+      <div class="phase-label" style="color:var(--accent4)">PHASE 3 · LATER (3 MONTHS)</div>
+      <h4 style="color:var(--accent4)">Advanced Features</h4>
+      <ul>
+        <li>Predictive ontology expansion — governed workflow with human approval</li>
+        <li>Contradiction-aware synthesis across corpora</li>
+        <li>Kubernetes + HPA auto-scaling on Redis queue depth</li>
+        <li>RVF package export for sovereign/air-gapped tenants</li>
+        <li>GDPR right-to-erasure endpoint via manifest tombstones</li>
+        <li>Promote GNN reranking from shadow to production after benchmark pass</li>
+      </ul>
+    </div>
+  </div>
+  <div style="max-width:1100px;width:100%">
+    <div class="label" style="margin-bottom:8px">ARCHITECTURE DECISION LOG</div>
+    <div class="ad-row">
+      <span class="ad">AD-01 · preserve parsing front door</span>
+      <span class="ad">AD-02 · keep PostgreSQL during migration</span>
+      <span class="ad">AD-03 · RuVector = hot-path, not universal</span>
+      <span class="ad">AD-04 · OWL = validation, not low-latency store</span>
+      <span class="ad">AD-05 · notebooks = primary product artifact</span>
+      <span class="ad">AD-06 · benchmark-first feature adoption</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 16 ══════════════════════════════ -->
+<section class="slide" id="s16">
+  <div class="slide-num">16 / 17</div>
+  <div class="label">RISK REGISTER · END-TO-END SCENARIOS</div>
+  <h2>Top risks and how the architecture <span class="accent3">mitigates them</span></h2>
+  <div class="risk-grid">
+    <div class="card red">
+      <div class="num">RISK 01 — HIGHEST</div>
+      <h4>Accepting Unverified Vendor Claims</h4>
+      <p>RuVector material is rich and ambitious but not every capability is production-proven in CtrlAgent's workloads. A conservative baseline includes: collections, HNSW, metadata filtering, adaptive compression, PostgreSQL integration. Everything else goes behind feature flags.</p>
+      <span class="badge badge-r">mitigation: shadow-mode acceptance policy</span>
+    </div>
+    <div class="card red">
+      <div class="num">RISK 02</div>
+      <h4>Semantic Overreach in Ontology</h4>
+      <p>If the ontology is too abstract → teams bypass it. If too rigid → ingestion failure rates spike. Mitigation: ontology registry with versioning, tenant overlays, and fail-closed mode only for narrow policy-critical classes. Fail-open for everything else.</p>
+      <span class="badge badge-r">mitigation: versioned registry + tenant overlays</span>
+    </div>
+    <div class="card red">
+      <div class="num">RISK 03</div>
+      <h4>Ownership Vacuum</h4>
+      <p>Program is large enough that ownership must be explicit. Without a cross-functional architecture team + platform engineering + applied AI split, migration becomes either an infrastructure-only project or a research-only project — neither of which ships.</p>
+      <span class="badge badge-r">mitigation: mirrored team topology</span>
+    </div>
+    <div class="card red">
+      <div class="num">RISK 04</div>
+      <h4>Performance Metrics Misaligned</h4>
+      <p>p50 microbenchmarks on toy corpora are not the right acceptance test. The right metrics are: source-landing-to-searchable-atom latency, top-k retrieval under tenant filtering, notebook materialization time, and reindex/replay resilience under failure injection.</p>
+      <span class="badge badge-r">mitigation: 4-scorecard evaluation framework</span>
+    </div>
+  </div>
+  <div style="max-width:1100px;width:100%">
+    <div class="label" style="margin-bottom:8px">END-TO-END SCENARIOS</div>
+    <div class="scenario-row">
+      <div class="scenario">
+        <div class="sc-label">SCENARIO A</div>
+        <h5>Policy Ingestion</h5>
+        <p>PDF → parsing → refinery extracts vendor/clause/jurisdiction/retention → OWL validates policy classes → policy notebook materialized with clause-level lineage.</p>
+      </div>
+      <div class="scenario">
+        <div class="sc-label">SCENARIO B</div>
+        <h5>BRD Synthesis</h5>
+        <p>Solution docs + transcripts + diagrams ingested across time → refinery links to solution entities → retrieval serves synthesized notebook answering what was stated AND where contradictions exist.</p>
+      </div>
+      <div class="scenario">
+        <div class="sc-label">SCENARIO C</div>
+        <h5>Live Conversation Grounding</h5>
+        <p>Agent question → SearchNeuroSymbolic → USI routes to tenant shards → fast candidates via Lane 1 → semantic path expansion Lane 2 → selective validation Lane 3 → answer with visible provenance.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════ SLIDE 17 ══════════════════════════════ -->
+<section class="slide" id="s17">
+  <div class="slide-num">17 / 17</div>
+  <div class="label">REFERENCES · SOURCE BASIS · FINAL RECOMMENDATION</div>
+  <h2>Ground truth and <span class="accent2">where to go deeper</span></h2>
+  <div class="ref-grid">
+    <div class="ref-card">
+      <div class="ref-num">SOURCE 01</div>
+      <h5>ctrl-agent Architecture Description</h5>
+      <p>User-provided description of the 28+ service CtrlAgent platform, existing parsing service design, and integration constraints.</p>
+      <a href="https://github.com/pavanAkoskar/ctrl-agent-parsing" target="_blank">github.com/pavanAkoskar/ctrl-agent-parsing →</a>
+    </div>
+    <div class="ref-card">
+      <div class="ref-num">SOURCE 02</div>
+      <h5>RuVector README</h5>
+      <p>Collections, GNN reranking, RVF packaging, local AI execution, adaptive compression tiers. All capabilities treated as source claims to benchmark before production adoption.</p>
+      <a href="https://github.com/RuVectorDB/ruvector" target="_blank">github.com/RuVectorDB/ruvector →</a>
+    </div>
+    <div class="ref-card">
+      <div class="ref-num">SOURCE 03</div>
+      <h5>Graph Reasoning Deck (Laurent)</h5>
+      <p>Separates Legislator (OWL) / Detective (SHACL) / Synthesizer pattern. Explains OWL and SHACL as the mechanism for inferred truth and validation. Pages 8-12 on GNN reranking.</p>
+      <a href="https://www.w3.org/TR/owl2-overview/" target="_blank">W3C OWL 2 Overview →</a>
+    </div>
+    <div class="ref-card">
+      <div class="ref-num">SOURCE 04</div>
+      <h5>Final Boss Parsing Context</h5>
+      <p>Complete technical reference for the document-parsing-service. Used to validate what the parsing front door already provides and what the enrichment path must add.</p>
+      <a href="https://pavanakoskar.github.io/ctrl_parsing_presentation/" target="_blank">Parsing Architecture Presentation →</a>
+    </div>
+    <div class="ref-card">
+      <div class="ref-num">EXTERNAL 01</div>
+      <h5>W3C Standards</h5>
+      <p>OWL Web Ontology Language · SHACL Shapes Constraint Language · RDF Schema · SPARQL 1.1 · JSON-LD Structured Data</p>
+      <a href="https://www.w3.org/standards/semanticweb/" target="_blank">W3C Semantic Web Standards →</a>
+    </div>
+    <div class="ref-card">
+      <div class="ref-num">EXTERNAL 02</div>
+      <h5>Vector Search Architecture</h5>
+      <p>HNSW paper · Pinecone Vector DB Architecture Guide · Weaviate HNSW + Flat Index design · Meta FAISS documentation</p>
+      <a href="https://arxiv.org/abs/1603.09320" target="_blank">HNSW Original Paper (arxiv) →</a>
+    </div>
+  </div>
+  <div class="final-rec">
+    <strong>Final Recommendation:</strong> Approve the architecture as the target state with four modifications — <strong>benchmark-first feature adoption</strong>, <strong>selective OWL on the hot path</strong>, <strong>retention of PostgreSQL control-plane stores during migration</strong>, and <strong>governance around predictive ontology expansion</strong>. Use the current document-parsing-service as the front door. Build the refinery and interceptor next. Make notebooks the user-facing product layer as early as possible.
+  </div>
+</section>
+
+</div><!-- /deck -->
+
+<!-- ── NAVIGATION ── -->
+<nav class="nav">
+  <button id="prev">&#8592;</button>
+  <div class="dot-track" id="dots"></div>
+  <span class="slide-counter" id="counter">1 / 17</span>
+  <button id="next">&#8594;</button>
+</nav>
+<div class="key-hint">← → keys to navigate</div>
+
+<script>
+const slides = Array.from(document.querySelectorAll('.slide'));
+const dotsContainer = document.getElementById('dots');
+const counter = document.getElementById('counter');
+const TOTAL = slides.length;
+let current = 0;
+
+// Build dots
+slides.forEach((_, i) => {
+  const d = document.createElement('span');
+  d.className = 'dot' + (i === 0 ? ' active' : '');
+  d.addEventListener('click', () => goTo(i));
+  dotsContainer.appendChild(d);
+});
+
+function goTo(idx) {
+  if (idx === current) return;
+  slides[current].classList.remove('active');
+  slides[current].classList.add('exit');
+  setTimeout(() => slides[current > idx ? current : current].classList.remove('exit'), 350);
+  current = (idx + TOTAL) % TOTAL;
+  slides[current].classList.add('active');
+  document.querySelectorAll('.dot').forEach((d, i) => d.classList.toggle('active', i === current));
+  counter.textContent = `${current + 1} / ${TOTAL}`;
+  // clean up exit class on all but current
+  setTimeout(() => slides.forEach((s, i) => { if (i !== current) s.classList.remove('exit'); }), 500);
+}
+
+document.getElementById('next').addEventListener('click', () => goTo(current + 1));
+document.getElementById('prev').addEventListener('click', () => goTo(current - 1));
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); goTo(current + 1); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(current - 1); }
+});
+</script>
+</body>
+</html>
