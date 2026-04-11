@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MOAB — The BRD Factory for CtrlAgent</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --border: #1e1e2e;
+    --accent: #e8ff47;
+    --accent2: #47ffe8;
+    --accent3: #ff4766;
+    --accent4: #a78bfa;
+    --text: #e8e8f0;
+    --muted: #6b6b88;
+    --fail: #ff4766;
+    --pass: #47ffe8;
+  }
+
+  html, body { width: 100%; height: 100%; background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', sans-serif; overflow: hidden; }
+
+  .deck { width: 100vw; height: 100vh; position: relative; }
+
+  .slide {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    padding: 48px 72px;
+    opacity: 0; transform: translateX(60px);
+    transition: opacity 0.45s cubic-bezier(.4,0,.2,1), transform 0.45s cubic-bezier(.4,0,.2,1);
+    pointer-events: none;
+  }
+  .slide.active { opacity: 1; transform: translateX(0); pointer-events: all; }
+  .slide.exit { opacity: 0; transform: translateX(-60px); transition: opacity 0.3s ease, transform 0.3s ease; }
+  .slide::before {
+    content: ''; position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(232,255,71,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(232,255,71,.025) 1px, transparent 1px);
+    background-size: 48px 48px; pointer-events: none;
+  }
+
+  /* NAV */
+  .nav {
+    position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 20px; z-index: 100;
+    background: rgba(17,17,24,.9); border: 1px solid var(--border);
+    padding: 10px 24px; border-radius: 100px; backdrop-filter: blur(12px);
+  }
+  .nav button { background: none; border: none; color: var(--muted); cursor: pointer; font-family: 'IBM Plex Mono', monospace; font-size: 18px; padding: 4px 12px; border-radius: 6px; transition: color .2s, background .2s; }
+  .nav button:hover { color: var(--accent); background: rgba(232,255,71,.08); }
+  .slide-counter { font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: var(--muted); min-width: 60px; text-align: center; }
+  .dot-track { display: flex; gap: 6px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border); transition: background .3s, transform .3s; }
+  .dot.active { background: var(--accent); transform: scale(1.4); }
+  .key-hint { position: fixed; bottom: 32px; right: 48px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--muted); opacity: .4; }
+  .slide-num { position: absolute; top: 28px; right: 44px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--muted); letter-spacing: .1em; }
+
+  /* TYPOGRAPHY */
+  .label { font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); margin-bottom: 14px; }
+  h1 { font-family: 'Syne', sans-serif; font-size: clamp(38px, 4.8vw, 68px); font-weight: 800; line-height: 1.05; letter-spacing: -.02em; }
+  h2 { font-family: 'Syne', sans-serif; font-size: clamp(24px, 3vw, 44px); font-weight: 700; line-height: 1.1; letter-spacing: -.02em; }
+  h3 { font-family: 'Syne', sans-serif; font-size: clamp(15px, 1.7vw, 24px); font-weight: 600; margin-bottom: 10px; }
+  p { font-size: 14px; line-height: 1.65; color: #b0b0c8; max-width: 680px; }
+  .accent { color: var(--accent); }
+  .accent2 { color: var(--accent2); }
+  .accent3 { color: var(--accent3); }
+  .accent4 { color: var(--accent4); }
+
+  @keyframes fade-up { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+  .slide.active .animate { animation: fade-up .5s ease forwards; }
+  .slide.active .animate:nth-child(1) { animation-delay: .08s; opacity: 0; }
+  .slide.active .animate:nth-child(2) { animation-delay: .18s; opacity: 0; }
+  .slide.active .animate:nth-child(3) { animation-delay: .28s; opacity: 0; }
+  .slide.active .animate:nth-child(4) { animation-delay: .38s; opacity: 0; }
+  .slide.active .animate:nth-child(5) { animation-delay: .48s; opacity: 0; }
+  .slide.active .animate:nth-child(6) { animation-delay: .58s; opacity: 0; }
+
+  .title-badge { display: inline-flex; align-items: center; gap: 8px; background: rgba(232,255,71,.08); border: 1px solid rgba(232,255,71,.3); border-radius: 100px; padding: 6px 18px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--accent); }
+
+  /* ── SLIDE 1: TITLE ── */
+  #s1 { background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(232,255,71,.07) 0%, transparent 70%); text-align: center; gap: 18px; }
+  #s1 .meta { display: flex; gap: 28px; margin-top: 32px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--muted); flex-wrap: wrap; justify-content: center; }
+  #s1 .meta span { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  #s1 .meta strong { color: var(--text); font-size: 14px; }
+  .sub-headline { font-family: 'IBM Plex Sans', sans-serif; font-size: 16px; color: #8888aa; margin-top: 10px; max-width: 640px; text-align: center; line-height: 1.6; }
+
+  /* ── SLIDE 2: WHERE MOAB FITS ── */
+  #s2 { background: radial-gradient(ellipse 80% 60% at 30% 50%, rgba(71,255,232,.05) 0%, transparent 70%); align-items: flex-start; gap: 22px; }
+  .pipeline-flow { display: flex; align-items: center; gap: 0; width: 100%; max-width: 1100px; }
+  .pf-box { flex: 1; border-radius: 12px; padding: 18px 14px; text-align: center; }
+  .pf-box.moab { background: rgba(232,255,71,.08); border: 1.5px solid rgba(232,255,71,.4); }
+  .pf-box.ctrl { background: rgba(71,255,232,.06); border: 1px solid rgba(71,255,232,.25); }
+  .pf-box.grey { background: rgba(255,255,255,.03); border: 1px solid var(--border); }
+  .pf-box .pf-label { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px; }
+  .pf-box.moab .pf-label { color: var(--accent); }
+  .pf-box.ctrl .pf-label { color: var(--accent2); }
+  .pf-box.grey .pf-label { color: var(--muted); }
+  .pf-box h4 { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+  .pf-box p { font-size: 11px; color: var(--muted); max-width: none; line-height: 1.4; }
+  .pf-arr { color: var(--muted); font-size: 20px; flex-shrink: 0; padding: 0 6px; }
+  .value-strip { display: flex; gap: 12px; width: 100%; max-width: 1100px; flex-wrap: wrap; }
+  .v-chip { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--muted); flex: 1; min-width: 140px; }
+  .v-chip strong { color: var(--accent); font-size: 17px; display: block; margin-bottom: 2px; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 1100px; }
+  .info-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
+  .info-card h4 { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; color: var(--accent2); margin-bottom: 8px; }
+  .info-card ul { list-style: none; }
+  .info-card li { font-size: 12px; color: var(--muted); line-height: 1.7; padding-left: 14px; position: relative; }
+  .info-card li::before { content: '→'; position: absolute; left: 0; color: var(--accent); font-size: 10px; top: 3px; }
+
+  /* ── SLIDE 3: THE PROBLEM ── */
+  #s3 { background: radial-gradient(ellipse 80% 60% at 30% 50%, rgba(255,71,102,.06) 0%, transparent 70%); align-items: flex-start; gap: 22px; }
+  .problem-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 1100px; }
+  .problem-card { background: rgba(255,71,102,.05); border: 1px solid rgba(255,71,102,.18); border-radius: 12px; padding: 16px 18px; }
+  .problem-card .num { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--fail); margin-bottom: 6px; letter-spacing: .1em; }
+  .problem-card h4 { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; margin-bottom: 5px; color: #ffb3c0; }
+  .problem-card p { font-size: 12px; max-width: none; color: #7a7a8a; }
+
+  /* ── SLIDE 4: TWO PATHS ── */
+  #s4 { background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(167,139,250,.05) 0%, transparent 70%); align-items: flex-start; gap: 22px; }
+  .paths-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; width: 100%; max-width: 1100px; }
+  .path-card { border-radius: 14px; padding: 22px 22px; }
+  .path-card.a { background: rgba(232,255,71,.05); border: 1.5px solid rgba(232,255,71,.25); }
+  .path-card.b { background: rgba(167,139,250,.05); border: 1.5px solid rgba(167,139,250,.25); }
+  .path-card .path-badge { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 8px; }
+  .path-card.a .path-badge { color: var(--accent); }
+  .path-card.b .path-badge { color: var(--accent4); }
+  .path-card h4 { font-family: 'Syne', sans-serif; font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+  .path-card.a h4 { color: var(--accent); }
+  .path-card.b h4 { color: var(--accent4); }
+  .path-item { display: flex; align-items: flex-start; gap: 7px; margin-bottom: 7px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .path-item .pi { flex-shrink: 0; font-size: 13px; }
+  .converge-note { width: 100%; max-width: 1100px; background: rgba(71,255,232,.04); border: 1px solid rgba(71,255,232,.2); border-radius: 10px; padding: 12px 20px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 14px; }
+  .converge-note strong { color: var(--accent2); }
+
+  /* ── SLIDE 5: SYSTEM ARCHITECTURE ── */
+  #s5 { background: radial-gradient(ellipse 80% 60% at 50% 50%, rgba(232,255,71,.04) 0%, transparent 70%); gap: 20px; }
+  .layer-diagram { width: 100%; max-width: 1100px; display: flex; flex-direction: column; gap: 8px; }
+  .layer-row { display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 13px 20px; }
+  .layer-label { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; min-width: 130px; flex-shrink: 0; }
+  .layer-items { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .lbox { border: 1px solid var(--border); border-radius: 6px; padding: 5px 11px; font-family: 'IBM Plex Mono', monospace; font-size: 10px; background: #13131a; white-space: nowrap; }
+  .lbox.react  { border-color: rgba(71,255,232,.4); color: var(--accent2); background: rgba(71,255,232,.05); }
+  .lbox.fastapi { border-color: rgba(232,255,71,.4); color: var(--accent); background: rgba(232,255,71,.05); }
+  .lbox.pg     { border-color: rgba(100,160,255,.4); color: #88aaff; background: rgba(100,160,255,.05); }
+  .lbox.redis  { border-color: rgba(255,100,50,.4); color: #ff8866; background: rgba(255,100,50,.05); }
+  .lbox.neo4j  { border-color: rgba(180,100,255,.4); color: #cc88ff; background: rgba(180,100,255,.05); }
+  .lbox.ai     { border-color: rgba(232,255,71,.4); color: var(--accent); background: rgba(232,255,71,.05); }
+  .lbox.comp   { border-color: rgba(255,200,50,.4); color: #ffcc44; background: rgba(255,200,50,.05); }
+  .layer-row.pres .layer-label { color: var(--accent2); }
+  .layer-row.app  .layer-label { color: var(--accent); }
+  .layer-row.data .layer-label { color: #88aaff; }
+  .layer-row.ais  .layer-label { color: #cc88ff; }
+  .layer-row.pipe .layer-label { color: #ffcc44; }
+  .arch-note { width: 100%; max-width: 1100px; background: rgba(232,255,71,.04); border: 1px solid rgba(232,255,71,.15); border-radius: 9px; padding: 11px 18px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 12px; }
+  .arch-note strong { color: var(--accent); }
+
+  /* ── SLIDE 6: SYNTHESIS PIPELINE ── */
+  #s6 { background: radial-gradient(ellipse 80% 60% at 50% 50%, rgba(71,255,232,.04) 0%, transparent 70%); gap: 20px; align-items: flex-start; }
+  .pipeline { display: flex; align-items: flex-start; gap: 0; width: 100%; max-width: 1100px; }
+  .pipe-step { flex: 1; position: relative; }
+  .pipe-box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 13px 9px; text-align: center; margin: 0 3px; }
+  .pipe-box .step-num { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+  .pipe-box .step-name { font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700; color: var(--accent2); margin-bottom: 4px; }
+  .pipe-box .step-detail { font-size: 10px; color: var(--muted); line-height: 1.4; }
+  .pipe-box .step-badge { display: inline-block; margin-top: 5px; background: rgba(232,255,71,.1); border: 1px solid rgba(232,255,71,.3); color: var(--accent); font-family: 'IBM Plex Mono', monospace; font-size: 9px; padding: 2px 6px; border-radius: 100px; }
+  .pipe-box .step-badge.det { background: rgba(71,255,232,.08); border-color: rgba(71,255,232,.3); color: var(--accent2); }
+  .pipe-arrow { display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--muted); font-size: 14px; padding-top: 36px; }
+  .pipe-notes { display: flex; gap: 12px; max-width: 1100px; width: 100%; }
+  .pipe-note { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 12px 14px; }
+  .pipe-note .note-label { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--accent); letter-spacing: .1em; margin-bottom: 5px; }
+  .pipe-note p { font-size: 11px; color: var(--muted); max-width: none; line-height: 1.5; }
+
+  /* ── SLIDE 7: WHAT MOAB PRODUCES ── */
+  #s7 { background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(232,255,71,.05) 0%, transparent 70%); align-items: flex-start; gap: 22px; }
+  .output-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; max-width: 1100px; }
+  .out-card { background: rgba(232,255,71,.04); border: 1px solid rgba(232,255,71,.15); border-radius: 12px; padding: 16px 18px; }
+  .out-card .out-label { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--accent); letter-spacing: .1em; margin-bottom: 8px; }
+  .out-card h4 { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; margin-bottom: 7px; color: var(--text); }
+  .out-card ul { list-style: none; }
+  .out-card li { font-size: 11px; color: var(--muted); line-height: 1.7; padding-left: 12px; position: relative; }
+  .out-card li::before { content: '✓'; position: absolute; left: 0; color: var(--pass); font-size: 9px; top: 3px; }
+  .maker-flow { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 1100px; flex-wrap: wrap; }
+  .mf-step { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 10px 14px; text-align: center; min-width: 100px; }
+  .mf-step .mf-label { font-family: 'IBM Plex Mono', monospace; font-size: 9px; color: var(--muted); margin-bottom: 3px; }
+  .mf-step .mf-val { font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700; }
+  .mf-step.hi .mf-val { color: var(--accent); }
+  .mf-step.hi2 .mf-val { color: var(--accent2); }
+  .mf-arr { color: var(--muted); font-size: 16px; flex-shrink: 0; }
+
+  /* ── SLIDE 8: THE BRD CONTRACT ── */
+  #s8 { background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(232,255,71,.05) 0%, transparent 70%); align-items: flex-start; gap: 22px; }
+  .contract-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 1100px; }
+  .contract-card { background: rgba(232,255,71,.04); border: 1px solid rgba(232,255,71,.14); border-radius: 12px; padding: 16px 18px; }
+  .contract-card h4 { font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 8px; }
+  .contract-card .rule { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--muted); line-height: 1.9; }
+  .contract-card .rule span { color: var(--accent2); }
+  .contract-flow { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 1100px; }
+  .cf-step { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 10px 14px; text-align: center; }
+  .cf-step .cf-label { font-family: 'IBM Plex Mono', monospace; font-size: 9px; color: var(--muted); margin-bottom: 3px; }
+  .cf-step .cf-val { font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700; color: var(--accent); }
+  .cf-arr { color: var(--muted); font-size: 16px; flex-shrink: 0; }
+
+  /* ── SLIDE 9: VALIDATION ENGINE ── */
+  #s9 { background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(71,255,232,.04) 0%, transparent 70%); align-items: flex-start; gap: 22px; }
+  .val-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; width: 100%; max-width: 1100px; }
+  .val-card { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 13px 14px; }
+  .val-card .vc-id { font-family: 'IBM Plex Mono', monospace; font-size: 9px; color: var(--accent2); margin-bottom: 4px; }
+  .val-card .vc-name { font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 3px; }
+  .val-card .vc-desc { font-size: 10px; color: var(--muted); line-height: 1.4; }
+  .val-card.blocker { border-color: rgba(255,71,102,.3); background: rgba(255,71,102,.04); }
+  .val-card.blocker .vc-id { color: var(--fail); }
+  .val-layers { display: flex; gap: 12px; width: 100%; max-width: 1100px; }
+  .vl-item { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .vl-item .vl-tag { font-family: 'IBM Plex Mono', monospace; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 5px; }
+  .vl-item.l1 .vl-tag { color: var(--fail); }
+  .vl-item.l2 .vl-tag { color: var(--accent); }
+  .vl-item.l3 .vl-tag { color: var(--accent4); }
+  .vl-item h5 { font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+  .vl-item p { font-size: 11px; color: var(--muted); max-width: none; line-height: 1.5; }
+
+  /* ── SLIDE 10: FRONTEND UX ── */
+  #s10 { background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(71,255,232,.04) 0%, transparent 70%); align-items: flex-start; gap: 22px; }
+  .ui-features { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; width: 100%; max-width: 1100px; }
+  .ui-card { background: rgba(71,255,232,.04); border: 1px solid rgba(71,255,232,.14); border-radius: 12px; padding: 16px 16px; }
+  .ui-card .ui-icon { font-size: 20px; margin-bottom: 8px; }
+  .ui-card h4 { font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700; color: var(--accent2); margin-bottom: 6px; }
+  .ui-card ul { list-style: none; }
+  .ui-card li { font-size: 11px; color: var(--muted); line-height: 1.65; padding-left: 10px; position: relative; }
+  .ui-card li::before { content: '·'; position: absolute; left: 0; color: var(--accent2); }
+  .ux-flow { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 1100px; }
+  .ux-step { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; text-align: center; }
+  .ux-step .us-label { font-family: 'IBM Plex Mono', monospace; font-size: 9px; color: var(--muted); margin-bottom: 3px; }
+  .ux-step .us-val { font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 700; color: var(--accent2); }
+  .ux-arr { color: var(--muted); font-size: 16px; flex-shrink: 0; }
+
+  /* ── SLIDE 11: PRODUCTION READINESS ── */
+  #s11 { background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(100,160,255,.04) 0%, transparent 70%); align-items: flex-start; gap: 22px; }
+  .prod-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 1100px; }
+  .prod-section h4 { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; color: #88aaff; margin-bottom: 10px; padding-bottom: 7px; border-bottom: 1px solid rgba(100,160,255,.15); }
+  .prod-item { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .prod-item .pi { flex-shrink: 0; color: var(--pass); font-size: 12px; }
+  .prod-item .na { flex-shrink: 0; color: var(--accent); font-size: 12px; }
+  .infra-strip { display: flex; gap: 10px; width: 100%; max-width: 1100px; }
+  .is-box { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 10px 14px; text-align: center; }
+  .is-box .is-label { font-family: 'IBM Plex Mono', monospace; font-size: 9px; color: var(--muted); margin-bottom: 3px; }
+  .is-box .is-val { font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700; }
+  .is-box.dev .is-val { color: #ff8866; }
+  .is-box.prod .is-val { color: var(--accent2); }
+  .is-arr { color: var(--muted); font-size: 16px; flex-shrink: 0; align-self: center; }
+
+  /* ── SLIDE 12: MOAB → CTRLAPP HANDOFF ── */
+  #s12 { background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(167,139,250,.05) 0%, transparent 70%); align-items: flex-start; gap: 22px; }
+  .handoff-flow { width: 100%; max-width: 1100px; display: flex; flex-direction: column; gap: 8px; }
+  .hf-row { display: flex; align-items: center; gap: 12px; }
+  .hf-box { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
+  .hf-box.moab-box { border-color: rgba(232,255,71,.3); background: rgba(232,255,71,.05); }
+  .hf-box.ctrl-box { border-color: rgba(71,255,232,.3); background: rgba(71,255,232,.05); }
+  .hf-box .hb-label { font-family: 'IBM Plex Mono', monospace; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 4px; }
+  .hf-box.moab-box .hb-label { color: var(--accent); }
+  .hf-box.ctrl-box .hb-label { color: var(--accent2); }
+  .hf-box h5 { font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+  .hf-box p { font-size: 11px; color: var(--muted); max-width: none; line-height: 1.5; }
+  .hf-arr { color: var(--muted); font-size: 20px; flex-shrink: 0; }
+  .handoff-note { width: 100%; max-width: 1100px; background: rgba(167,139,250,.06); border: 1px solid rgba(167,139,250,.25); border-radius: 10px; padding: 13px 18px; font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .handoff-note strong { color: var(--accent4); }
+  .services-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; max-width: 1100px; }
+  .svc-card { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 12px 12px; }
+  .svc-card .svc-name { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--accent2); margin-bottom: 4px; }
+  .svc-card .svc-port { font-family: 'IBM Plex Mono', monospace; font-size: 9px; color: var(--muted); margin-bottom: 6px; }
+  .svc-card p { font-size: 10px; color: #7a7a8a; max-width: none; line-height: 1.4; }
+
+  /* ── SLIDE 13: BEFORE vs AFTER ── */
+  #s13 { background: var(--bg); gap: 22px; align-items: flex-start; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; width: 100%; max-width: 1100px; }
+  .compare-col h3 { font-family: 'Syne', sans-serif; font-size: 17px; font-weight: 700; margin-bottom: 13px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .compare-col.bad h3 { color: var(--fail); border-bottom-color: rgba(255,71,102,.2); }
+  .compare-col.good h3 { color: var(--pass); border-bottom-color: rgba(71,255,232,.2); }
+  .compare-item { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 9px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .compare-item .ci { flex-shrink: 0; font-size: 13px; }
+
+  /* ── SLIDE 14: METRICS + ROADMAP ── */
+  #s14 { background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(232,255,71,.05) 0%, transparent 70%); gap: 26px; align-items: flex-start; }
+  .metrics-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; width: 100%; max-width: 1100px; }
+  .metric { background: var(--surface); border: 1px solid var(--border); border-radius: 13px; padding: 20px 14px; position: relative; overflow: hidden; text-align: center; }
+  .metric::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--accent); }
+  .metric .m-val { font-family: 'Syne', sans-serif; font-size: 30px; font-weight: 800; color: var(--accent); line-height: 1; margin-bottom: 5px; }
+  .metric .m-label { font-size: 11px; color: var(--muted); line-height: 1.4; }
+  .roadmap { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; width: 100%; max-width: 1100px; }
+  .roadmap-item { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 14px 16px; }
+  .roadmap-item .phase { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px; }
+  .roadmap-item h4 { font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+  .roadmap-item p { font-size: 11px; max-width: none; color: var(--muted); }
+  .now .phase { color: var(--accent); }
+  .soon .phase { color: var(--accent2); }
+  .later .phase { color: var(--accent4); }
+</style>
+</head>
+<body>
+<div class="deck" id="deck">
+
+  <!-- SLIDE 1: TITLE -->
+  <div class="slide active" id="s1">
+    <div class="slide-num">01 / 14</div>
+    <div class="title-badge animate">MOAB — Maker Operational Agent Builder</div>
+    <h1 class="animate">The <span class="accent">BRD Factory</span><br>for CtrlAgent</h1>
+    <p class="sub-headline animate">
+      MOAB sits upstream of the entire CtrlAgent platform — automating the creation of 100% Maker 1.0-compliant Business Requirements Documents in minutes, feeding every downstream service from <span style="color:var(--text)">solution-service</span> to <span style="color:var(--text)">maker-service</span> to deployment.
+    </p>
+    <div class="meta animate">
+      <span><strong>GPT-4o</strong>AI Engine</span>
+      <span><strong>FastAPI</strong>Backend</span>
+      <span><strong>React 18</strong>Frontend</span>
+      <span><strong>LangGraph</strong>Agent Layer</span>
+      <span><strong>3-Layer</strong>Validation</span>
+      <span><strong>Maker 1.0</strong>Standard</span>
+    </div>
+  </div>
+
+  <!-- SLIDE 2: WHERE MOAB FITS IN CTRLAGENT -->
+  <div class="slide" id="s2">
+    <div class="slide-num">02 / 14</div>
+    <div class="label animate">Position in the CtrlAgent ecosystem</div>
+    <h2 class="animate">MOAB is the <span class="accent">Front Door</span> to CtrlAgent</h2>
+    <div class="pipeline-flow animate">
+      <div class="pf-box grey">
+        <div class="pf-label">Requirements</div>
+        <h4 style="color:#aaa;">Raw Input</h4>
+        <p>PDF, DOCX, description, URL, database schema</p>
+      </div>
+      <div class="pf-arr">→</div>
+      <div class="pf-box moab">
+        <div class="pf-label">MOAB</div>
+        <h4 style="color:var(--accent);">BRD Architect</h4>
+        <p>Synthesizes Maker 1.0-compliant BRD with entities, agents, tools, goals</p>
+      </div>
+      <div class="pf-arr">→</div>
+      <div class="pf-box ctrl">
+        <div class="pf-label">CtrlAgent</div>
+        <h4 style="color:var(--accent2);">solution-service</h4>
+        <p>Ingests BRD → deploys SOR schema, agent configs, workflows, tools</p>
+      </div>
+      <div class="pf-arr">→</div>
+      <div class="pf-box ctrl">
+        <div class="pf-label">CtrlAgent</div>
+        <h4 style="color:var(--accent2);">maker-service</h4>
+        <p>Parses BRD → entity_generator, tool_generator, agent_generator, deployment</p>
+      </div>
+      <div class="pf-arr">→</div>
+      <div class="pf-box grey">
+        <div class="pf-label">Runtime</div>
+        <h4 style="color:#aaa;">Live App</h4>
+        <p>multi-agent-service, conversation-service, SOR, workflows running</p>
+      </div>
+    </div>
+    <div class="two-col animate">
+      <div class="info-card">
+        <h4>What MOAB feeds into CtrlAgent</h4>
+        <ul>
+          <li>Entities with typed fields → SOR schema creation (sor-service:9090)</li>
+          <li>Tool definitions with verbs → MCP tools (mcp-tools:8000)</li>
+          <li>Agent definitions with capabilities → agent-service:50052</li>
+          <li>Relationships with FK constraints → graph-service:50062</li>
+          <li>Goals → solution-service objectives, dashboard generation</li>
+        </ul>
+      </div>
+      <div class="info-card">
+        <h4>Without MOAB, CtrlAgent can't start</h4>
+        <ul>
+          <li>solution-service needs a valid BRD to ExtractComponents</li>
+          <li>maker-service LangGraph pipeline parses BRD section-by-section</li>
+          <li>Non-compliant BRDs cause silent extraction failures in maker-service</li>
+          <li>Wrong verb prefixes → invalid tool names → broken SOR CRUD</li>
+          <li>Missing FK constraints → broken graph-service Neo4j seeding</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 3: THE PROBLEM -->
+  <div class="slide" id="s3">
+    <div class="slide-num">03 / 14</div>
+    <div class="label animate">The pain MOAB solves</div>
+    <h2 class="animate">BRD Authoring is <span class="accent3">Broken by Default</span></h2>
+    <div class="problem-grid animate">
+      <div class="problem-card">
+        <div class="num">PAIN 01</div>
+        <h4>2–4 weeks from requirements to first BRD draft</h4>
+        <p>A PM collects requirements, a BA writes the BRD, a solution architect reviews. Back-and-forth revisions for weeks. A process that should take hours takes weeks — blocking all downstream CtrlAgent work.</p>
+      </div>
+      <div class="problem-card">
+        <div class="num">PAIN 02</div>
+        <h4>BAs lack the technical depth for Maker 1.0</h4>
+        <p>Maker 1.0 requires UUID PKs named exactly 'id', snake_case entity names, specific tool verb prefixes, DTO field alignment to entity fields, audit field ordering — knowledge most BAs don't have.</p>
+      </div>
+      <div class="problem-card">
+        <div class="num">PAIN 03</div>
+        <h4>Non-compliant BRDs fail silently downstream</h4>
+        <p>maker-service silently produces wrong tool counts. Wrong verb prefixes generate invalid SOR CRUD. Wrong FK names break graph-service Neo4j seeding. The pipeline doesn't tell you why — it just produces garbage.</p>
+      </div>
+      <div class="problem-card">
+        <div class="num">PAIN 04</div>
+        <h4>Standards in Confluence — always out of date</h4>
+        <p>Every Maker rule update requires a Confluence edit + Slack announcement + hoping people read it. No enforcement mechanism. Every analyst interprets the rules differently, producing inconsistent output.</p>
+      </div>
+    </div>
+    <div class="value-strip animate">
+      <div class="v-chip"><strong>&lt;10min</strong>BRD synthesis end-to-end</div>
+      <div class="v-chip"><strong>17</strong>Automated compliance checks</div>
+      <div class="v-chip"><strong>3</strong>Validation layers</div>
+      <div class="v-chip"><strong>0</strong>Confluence edits when standards change</div>
+      <div class="v-chip"><strong>100%</strong>Maker 1.0 enforcement</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 4: TWO PATHS -->
+  <div class="slide" id="s4">
+    <div class="slide-num">04 / 14</div>
+    <div class="label animate">Two complementary generation modes</div>
+    <h2 class="animate">Two Paths, <span class="accent4">One Standard</span></h2>
+    <div class="paths-grid animate">
+      <div class="path-card a">
+        <div class="path-badge">Path A — Fast Synthesis</div>
+        <h4>BRD Architect</h4>
+        <div class="path-item"><span class="pi" style="color:var(--accent);">✓</span>Upload document or describe project in plain text</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent);">✓</span>6-phase LLM + deterministic pipeline runs in 45–180 seconds</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent);">✓</span>Intelligent routing: convert mode (existing BRD) vs generate mode (from scratch)</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent);">✓</span>SSE streaming — live progress on every synthesis phase</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent);">✓</span>In-memory canonical model — no database dependency for synthesis</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent);">✓</span>Chat mutation: "add status field to Order" → model updates instantly</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent);">✓</span>WYSIWYG section editing with per-section override system</div>
+      </div>
+      <div class="path-card b">
+        <div class="path-badge">Path B — Human-in-Loop</div>
+        <h4>Notebook + Idea Agent</h4>
+        <div class="path-item"><span class="pi" style="color:var(--accent4);">✓</span>Multi-source ingestion: PDF, DOCX, URL, live database, CSV, JSON</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent4);">✓</span>6-layer URL pipeline via Firecrawl — IR blocks, chunks, metadata</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent4);">✓</span>Dual Neo4j graph: knowledge facts + metapolicy rules</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent4);">✓</span>LogicEngine detects cross-source contradictions before drafting</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent4);">✓</span>Idea Agent converses to refine goals, scope, and user personas</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent4);">✓</span>Approval workflow with chained sign-off and email notifications</div>
+        <div class="path-item"><span class="pi" style="color:var(--accent4);">✓</span>Version snapshots and revision history built in</div>
+      </div>
+    </div>
+    <div class="converge-note animate">
+      <strong>Both paths converge →</strong>&nbsp;same validation pipeline (17 checks + maker_validator + rulebook_validator) → same export pipeline (DOCX / PDF / Markdown) → same Maker 1.0-compliant output
+    </div>
+  </div>
+
+  <!-- SLIDE 5: SYSTEM ARCHITECTURE -->
+  <div class="slide" id="s5">
+    <div class="slide-num">05 / 14</div>
+    <div class="label animate">Component map</div>
+    <h2 class="animate" style="margin-bottom:6px;">Full System <span class="accent">Architecture</span></h2>
+    <div class="layer-diagram animate">
+      <div class="layer-row pres">
+        <div class="layer-label">Presentation</div>
+        <div class="layer-items">
+          <div class="lbox react">React 18 + Vite</div>
+          <div class="lbox react">BRDArchitect.tsx</div>
+          <div class="lbox react">AuditingPanel.tsx</div>
+          <div class="lbox react">IdeaAgent.tsx</div>
+          <div class="lbox react">ConflictResolution.tsx</div>
+          <div class="lbox react">ApprovalFlow.tsx</div>
+          <div class="lbox react">GraphViewer.tsx</div>
+          <div class="lbox react">SSE Stream</div>
+        </div>
+      </div>
+      <div class="layer-row app">
+        <div class="layer-label">Application</div>
+        <div class="layer-items">
+          <div class="lbox fastapi">FastAPI :8000</div>
+          <div class="lbox comp">brd_architect.py</div>
+          <div class="lbox comp">brd_validator.py</div>
+          <div class="lbox comp">normalization.py</div>
+          <div class="lbox comp">brd_contract.py</div>
+          <div class="lbox comp">section_compiler.py</div>
+          <div class="lbox comp">export_pipeline.py</div>
+          <div class="lbox comp">entity_auto_builder.py</div>
+        </div>
+      </div>
+      <div class="layer-row pipe">
+        <div class="layer-label">Agent Layer</div>
+        <div class="layer-items">
+          <div class="lbox comp">LangGraph AuthoritativeAgent</div>
+          <div class="lbox comp">IdeaAgent (human-in-loop)</div>
+          <div class="lbox comp">IngestionOrchestrator</div>
+          <div class="lbox comp">url_ingestion 6-layer</div>
+          <div class="lbox comp">database_extractor</div>
+          <div class="lbox comp">LogicEngine</div>
+          <div class="lbox comp">approval.py</div>
+        </div>
+      </div>
+      <div class="layer-row data">
+        <div class="layer-label">Persistence</div>
+        <div class="layer-items">
+          <div class="lbox pg">PostgreSQL + pgvector :5440</div>
+          <div class="lbox redis">Redis 7 :6381</div>
+          <div class="lbox neo4j">Neo4j 5.20 :7687</div>
+          <div style="font-size:10px;color:var(--muted);font-family:'IBM Plex Mono',monospace;">sessions · versions · knowledge graph · metapolicy graph · embeddings</div>
+        </div>
+      </div>
+      <div class="layer-row ais">
+        <div class="layer-label">AI Services</div>
+        <div class="layer-items">
+          <div class="lbox ai">OpenAI GPT-4o</div>
+          <div class="lbox ai">LangChain 0.3</div>
+          <div class="lbox ai">LangGraph StateGraph</div>
+          <div class="lbox ai">LangSmith Tracing</div>
+          <div class="lbox ai">PatternLibrary</div>
+          <div class="lbox ai">PromptPackBuilder</div>
+          <div class="lbox ai">Firecrawl</div>
+        </div>
+      </div>
+    </div>
+    <div class="arch-note animate">
+      <strong>~25,400 Python LOC</strong>&nbsp;(52 backend files) +&nbsp;<strong>~7,100+ TypeScript LOC</strong>&nbsp;(14 frontend components). Canonical model is the single source of truth — sections are compiled views, never re-parsed.
+    </div>
+  </div>
+
+  <!-- SLIDE 6: SYNTHESIS PIPELINE -->
+  <div class="slide" id="s6">
+    <div class="slide-num">06 / 14</div>
+    <div class="label animate">How a requirement becomes a compliant BRD</div>
+    <h2 class="animate">The <span class="accent2">6-Phase Synthesis Pipeline</span></h2>
+    <div class="pipeline animate">
+      <div class="pipe-step">
+        <div class="pipe-box">
+          <div class="step-num">P1</div>
+          <div class="step-name">Understand</div>
+          <div class="step-detail">Classify domain, detect entity names, agent roles, tool hints. Route to convert or generate mode.</div>
+          <div class="step-badge">LLM</div>
+        </div>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step">
+        <div class="pipe-box">
+          <div class="step-num">P2</div>
+          <div class="step-name">Concepts</div>
+          <div class="step-detail">Extract actors, domain objects, processes, constraints, goals, personas.</div>
+          <div class="step-badge">LLM</div>
+        </div>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step">
+        <div class="pipe-box">
+          <div class="step-num">P3</div>
+          <div class="step-name">Entities + Agents + Tools</div>
+          <div class="step-detail">Per-entity LLM calls → typed fields. Per-agent LLM calls → capabilities, constraints, DTOs.</div>
+          <div class="step-badge">LLM + contract</div>
+        </div>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step">
+        <div class="pipe-box">
+          <div class="step-num">P4</div>
+          <div class="step-name">Normalize</div>
+          <div class="step-detail">6 entity phases (E1–E2.6): singularize, snake_case, UUID PK, audit fields, FK resolution. 4 tool phases (T1–T4).</div>
+          <div class="step-badge det">Deterministic</div>
+        </div>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step">
+        <div class="pipe-box">
+          <div class="step-num">P5</div>
+          <div class="step-name">Enrich</div>
+          <div class="step-detail">Re-extract sparse entities. ENUM field inference. Field density check — re-prompt if entity is skeleton.</div>
+          <div class="step-badge">LLM</div>
+        </div>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step">
+        <div class="pipe-box">
+          <div class="step-num">P6</div>
+          <div class="step-name">Rules + Fix</div>
+          <div class="step-detail">apply_deterministic_fix per validation check. Agent ownership enforcement. CRUD tool completeness auto-populate.</div>
+          <div class="step-badge det">Deterministic</div>
+        </div>
+      </div>
+    </div>
+    <div class="pipe-notes animate">
+      <div class="pipe-note">
+        <div class="note-label">LLM / Deterministic split</div>
+        <p>P1–P3 and P5 are LLM-driven (temp 0.1–0.2 to minimize hallucination). P4 and P6 are always deterministic — structural rules cannot be overridden by LLM output regardless of what the model produces.</p>
+      </div>
+      <div class="pipe-note">
+        <div class="note-label">Contract injection</div>
+        <p>PromptPackBuilder generates rule text from BRDContract singleton at call time. Any rule change is a code change — reflected in every future prompt immediately. No prompt file editing required.</p>
+      </div>
+      <div class="pipe-note">
+        <div class="note-label">Chat mutations</div>
+        <p>POST /architect/{id}/chat → LLM classifies intent (add_field, rename_entity, change_agent…) → generates structured JSON patch → apply → re-normalize P4 → re-validate → recompile changed sections only.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 7: WHAT MOAB PRODUCES -->
+  <div class="slide" id="s7">
+    <div class="slide-num">07 / 14</div>
+    <div class="label animate">Canonical model output — what CtrlAgent consumes</div>
+    <h2 class="animate">What MOAB <span class="accent">Produces</span></h2>
+    <div class="output-grid animate">
+      <div class="out-card">
+        <div class="out-label">Section 1 — Business Goals</div>
+        <h4>Goals + Personas</h4>
+        <ul>
+          <li>4–7 measurable business goals</li>
+          <li>Title: [Outcome] by providing [capabilities]</li>
+          <li>At least 2 distinct user personas</li>
+          <li>Each goal linked to agents + tools</li>
+          <li>Drives maker-service dashboard_generator</li>
+        </ul>
+      </div>
+      <div class="out-card">
+        <div class="out-label">Section 2 — Object Model</div>
+        <h4>Entities + Relationships</h4>
+        <ul>
+          <li>UUID PK named exactly 'id' (enforced)</li>
+          <li>FK columns as [parent_entity]_id</li>
+          <li>Audit fields: created_at, updated_at, created_by, last_changed_by</li>
+          <li>ENUM fields with Values: A, B, C</li>
+          <li>Relationships with FK constraint syntax</li>
+          <li>Feeds sor-service schema creation</li>
+        </ul>
+      </div>
+      <div class="out-card">
+        <div class="out-label">Section 3 — Agents</div>
+        <h4>Agent Definitions</h4>
+        <ul>
+          <li>Purpose, Capabilities, Constraints per agent</li>
+          <li>Grouped CRUD capability bullets</li>
+          <li>Each agent owns its tools exclusively</li>
+          <li>is_supervisor flag for orchestrator agents</li>
+          <li>Feeds agent-service:50052 CreateAgentConfig</li>
+          <li>Drives multi-agent-service LangGraph graphs</li>
+        </ul>
+      </div>
+      <div class="out-card">
+        <div class="out-label">Section 4 — Tools</div>
+        <h4>Tool Definitions</h4>
+        <ul>
+          <li>snake_case names with approved verb prefixes</li>
+          <li>create_, get_, list_, update_, delete_, add_…</li>
+          <li>Used by: agent_name (exact reference)</li>
+          <li>Description only — no DTO tables in rendered BRD</li>
+          <li>DTO fields aligned to entity canonical fields</li>
+          <li>Feeds mcp-tools:8000 tool registration</li>
+        </ul>
+      </div>
+      <div class="out-card">
+        <div class="out-label">Export formats</div>
+        <h4>Multi-Format Output</h4>
+        <ul>
+          <li>DOCX — professional entity tables, agent sections</li>
+          <li>PDF — parallel layout via ReportLab</li>
+          <li>Markdown — full BRD + section overrides</li>
+          <li>JSON contract_view — machine-readable for Maker</li>
+          <li>All from same canonical model, never re-generated</li>
+        </ul>
+      </div>
+      <div class="out-card">
+        <div class="out-label">Handoff artifact</div>
+        <h4>Contract View JSON</h4>
+        <ul>
+          <li>Machine-readable extraction of all entities</li>
+          <li>Tool-to-entity DTO alignment map</li>
+          <li>Agent-to-tool ownership index</li>
+          <li>FK relationship adjacency list</li>
+          <li>Goal-to-agent-to-tool traceability chain</li>
+          <li>Direct input to solution-service UploadDocument</li>
+        </ul>
+      </div>
+    </div>
+    <div class="maker-flow animate">
+      <div class="mf-step hi"><div class="mf-label">MOAB Output</div><div class="mf-val">BRD DOCX/PDF</div></div>
+      <div class="mf-arr">→</div>
+      <div class="mf-step"><div class="mf-label">solution-service</div><div class="mf-val">UploadDocument</div></div>
+      <div class="mf-arr">→</div>
+      <div class="mf-step"><div class="mf-label">maker-service</div><div class="mf-val">MakerChatService</div></div>
+      <div class="mf-arr">→</div>
+      <div class="mf-step"><div class="mf-label">sor-service:9090</div><div class="mf-val">Schema DDL</div></div>
+      <div class="mf-arr">+</div>
+      <div class="mf-step"><div class="mf-label">agent-service:50052</div><div class="mf-val">Agent Config</div></div>
+      <div class="mf-arr">+</div>
+      <div class="mf-step hi2"><div class="mf-label">mcp-tools:8000</div><div class="mf-val">Live Tools</div></div>
+    </div>
+  </div>
+
+  <!-- SLIDE 8: BRD CONTRACT -->
+  <div class="slide" id="s8">
+    <div class="slide-num">08 / 14</div>
+    <div class="label animate">Maker 1.0 rules as executable code — not Confluence</div>
+    <h2 class="animate">The <span class="accent">BRDContract</span> — Standards in Code</h2>
+    <div class="contract-grid animate">
+      <div class="contract-card">
+        <h4>Entity Rules</h4>
+        <div class="rule">
+          PK must be <span>'id'</span> of type <span>UUID</span>, constraint <span>Primary Key</span><br>
+          Entity names: <span>singular, snake_case</span><br>
+          FK columns: <span>[parent_entity]_id UUID</span><br>
+          FK reference: <span>[parent_entity].id</span><br>
+          Required last: <span>created_at TIMESTAMP NOT NULL</span><br>
+          Audit: <span>created_by, last_changed_by VARCHAR AUDIT ONLY</span>
+        </div>
+      </div>
+      <div class="contract-card">
+        <h4>Tool + Agent Rules</h4>
+        <div class="rule">
+          Tool names: <span>snake_case</span>, one approved verb prefix<br>
+          Approved verbs: <span>create, add, insert, update, modify,</span><br>
+          &nbsp;&nbsp;<span>delete, remove, get, fetch, list, search, generate</span><br>
+          DTO fields: <span>aligned to canonical entity fields</span><br>
+          Agent tools: <span>exclusive — no sharing across agents</span><br>
+          is_supervisor: <span>only on orchestrator agents</span>
+        </div>
+      </div>
+      <div class="contract-card">
+        <h4>Goal Rules</h4>
+        <div class="rule">
+          Count: <span>4–7 goals per BRD (hard constraint)</span><br>
+          Title pattern: <span>[Outcome] by providing [capabilities]</span><br>
+          Personas: <span>≥2 distinct user roles</span><br>
+          Each goal must link to <span>≥1 agent or tool</span><br>
+          No duplicate objectives<br>
+          GoalCountError raised if count outside 4–7
+        </div>
+      </div>
+      <div class="contract-card">
+        <h4>Normalization (Deterministic)</h4>
+        <div class="rule">
+          E1: <span>Singularize entity names, cascade FK renames</span><br>
+          E2a–f: <span>snake_case, UUID PK, audit fields, type inference</span><br>
+          E2.5: <span>Resolve short FK names to canonical form</span><br>
+          E3: <span>Rebuild relationships from FK fields</span><br>
+          T1–T2: <span>Fix tool verbs, singularize entity suffixes</span><br>
+          T3–T4: <span>Dedup tools, align DTOs to entity fields</span>
+        </div>
+      </div>
+    </div>
+    <div class="contract-flow animate">
+      <div class="cf-step"><div class="cf-label">BRDContract</div><div class="cf-val">Singleton</div></div>
+      <div class="cf-arr">→</div>
+      <div class="cf-step"><div class="cf-label">PromptPackBuilder</div><div class="cf-val">Every LLM Call</div></div>
+      <div class="cf-arr">→</div>
+      <div class="cf-step"><div class="cf-label">normalization.py</div><div class="cf-val">Deterministic</div></div>
+      <div class="cf-arr">→</div>
+      <div class="cf-step"><div class="cf-label">brd_validator.py</div><div class="cf-val">17 Checks</div></div>
+      <div class="cf-arr">→</div>
+      <div class="cf-step"><div class="cf-label">export_pipeline</div><div class="cf-val">9 Blockers</div></div>
+      <div class="cf-arr">→</div>
+      <div class="cf-step"><div class="cf-label">Output</div><div class="cf-val">Maker Compliant</div></div>
+    </div>
+  </div>
+
+  <!-- SLIDE 9: VALIDATION ENGINE -->
+  <div class="slide" id="s9">
+    <div class="slide-num">09 / 14</div>
+    <div class="label animate">3-layer compliance enforcement</div>
+    <h2 class="animate">Validation <span class="accent2">Engine</span> — Three Layers</h2>
+    <div class="val-grid animate">
+      <div class="val-card blocker">
+        <div class="vc-id">C-V1–V3 · Hard Blockers</div>
+        <div class="vc-name">Entity Integrity</div>
+        <div class="vc-desc">PK naming (id = UUID), audit field types, duplicate fields, self-FKs detected.</div>
+      </div>
+      <div class="val-card blocker">
+        <div class="vc-id">C-V4–V5 · Hard Blockers</div>
+        <div class="vc-name">FK Relationships</div>
+        <div class="vc-desc">FK column pattern ([parent]_id). FK reference points to existing entity.id. Orphaned FKs block export.</div>
+      </div>
+      <div class="val-card blocker">
+        <div class="vc-id">C-V6–V7 · Hard Blockers</div>
+        <div class="vc-name">Tool Compliance</div>
+        <div class="vc-desc">Approved verb prefixes. Every agent has ≥1 tool. Dangling tools block export.</div>
+      </div>
+      <div class="val-card blocker">
+        <div class="vc-id">C-V8–V9 · Hard Blockers</div>
+        <div class="vc-name">Goal + SOR DTO</div>
+        <div class="vc-desc">Goal count 4–7. SOR DTO field names must exactly match canonical entity fields.</div>
+      </div>
+      <div class="val-card">
+        <div class="vc-id">C-V10–V13 · Warnings</div>
+        <div class="vc-name">Coverage + CRUD</div>
+        <div class="vc-desc">Source doc coverage score. Unlinked entities. Every entity needs ≥1 write + read tool. Persona without mapped agent.</div>
+      </div>
+      <div class="val-card">
+        <div class="vc-id">C-V14–V17 · Audit</div>
+        <div class="vc-name">ENUM + Supervisor</div>
+        <div class="vc-desc">All status/type fields have Values: annotation. Audit fields present. is_supervisor correctly placed.</div>
+      </div>
+    </div>
+    <div class="val-layers animate">
+      <div class="vl-item l1">
+        <div class="vl-tag">Layer 1 — Structural</div>
+        <h5>brd_validator.py</h5>
+        <p>17 checks on CanonicalModel (C-V1–V17). Runs in &lt;200ms. Runs after every synthesis phase and every chat mutation. Returns severity scores + affected object references.</p>
+      </div>
+      <div class="vl-item l2">
+        <div class="vl-tag">Layer 2 — Rendered Text</div>
+        <h5>maker_validator.py</h5>
+        <p>April 8th Guidelines: validates rendered BRD text. Tool format (Tool: + PURPOSE: + USED_BY:), ENUM format, FK format, is_supervisor presence, prohibited section names.</p>
+      </div>
+      <div class="vl-item l3">
+        <div class="vl-tag">Layer 3 — Rulebook</div>
+        <h5>rulebook_validator.py</h5>
+        <p>BRD Architect Rulebook v3.0. 7 categories across effective section text (including manual overrides). Validates entity integrity, agent-tool binding, tool compliance, goal format, datatype patterns, structure compliance.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 10: FRONTEND UX -->
+  <div class="slide" id="s10">
+    <div class="slide-num">10 / 14</div>
+    <div class="label animate">Interactive workspace — production UX</div>
+    <h2 class="animate">Frontend <span class="accent2">Workspace</span></h2>
+    <div class="ui-features animate">
+      <div class="ui-card">
+        <div class="ui-icon">⬡</div>
+        <h4>BRD Architect (Main)</h4>
+        <ul>
+          <li>Upload document or type description</li>
+          <li>Real-time 6-phase synthesis progress bar</li>
+          <li>WYSIWYG section editing (1–4)</li>
+          <li>Entity table editor: add/delete rows</li>
+          <li>PK/audit row deletion 2-click confirmation</li>
+          <li>Chat mutations with model diff view</li>
+          <li>Per-section override system</li>
+        </ul>
+      </div>
+      <div class="ui-card">
+        <div class="ui-icon">⬡</div>
+        <h4>Auditing Panel</h4>
+        <ul>
+          <li>Validation score + 17-check results</li>
+          <li>Per-check issue list with affected objects</li>
+          <li>Named version snapshots + restore</li>
+          <li>Revision timeline (every mutation)</li>
+          <li>Email approval workflow with chained sign-off</li>
+          <li>LangSmith trace links per synthesis</li>
+        </ul>
+      </div>
+      <div class="ui-card">
+        <div class="ui-icon">⬡</div>
+        <h4>Idea Agent UI</h4>
+        <ul>
+          <li>Load multi-source notebook context</li>
+          <li>Stateful multi-turn chat to refine scope</li>
+          <li>Conflict detection across source documents</li>
+          <li>Trigger BRD generation from confirmed intent</li>
+          <li>Run compliance validation inline</li>
+        </ul>
+      </div>
+      <div class="ui-card">
+        <div class="ui-icon">⬡</div>
+        <h4>Graph Viewer</h4>
+        <ul>
+          <li>ReactFlow entity-agent-tool relationship graph</li>
+          <li>FK edges between entity nodes</li>
+          <li>Agent-to-tool ownership edges</li>
+          <li>Live updates on every model mutation</li>
+        </ul>
+      </div>
+      <div class="ui-card">
+        <div class="ui-icon">⬡</div>
+        <h4>Export Controls</h4>
+        <ul>
+          <li>DOCX / PDF / Markdown export buttons</li>
+          <li>9 hard blockers gate export — 422 with specific blocker ID if any fail</li>
+          <li>Export respects section overrides (effective_sections)</li>
+          <li>Coverage pre-export warning if score low</li>
+        </ul>
+      </div>
+      <div class="ui-card">
+        <div class="ui-icon">⬡</div>
+        <h4>Approval Flow</h4>
+        <ul>
+          <li>Create chained approval workflow</li>
+          <li>Email notifications via SendGrid</li>
+          <li>Each approver signs off with comments</li>
+          <li>Status tracking: pending / approved / rejected</li>
+          <li>Full audit trail of approval events</li>
+        </ul>
+      </div>
+    </div>
+    <div class="ux-flow animate">
+      <div class="ux-step"><div class="us-label">Upload / Describe</div><div class="us-val">Input Mode</div></div>
+      <div class="ux-arr">→</div>
+      <div class="ux-step"><div class="us-label">Live Progress</div><div class="us-val">SSE Stream</div></div>
+      <div class="ux-arr">→</div>
+      <div class="ux-step"><div class="us-label">Model Browser</div><div class="us-val">Review + Edit</div></div>
+      <div class="ux-arr">→</div>
+      <div class="ux-step"><div class="us-label">Chat Mutations</div><div class="us-val">Refine</div></div>
+      <div class="ux-arr">→</div>
+      <div class="ux-step"><div class="us-label">Validate</div><div class="us-val">17 Checks</div></div>
+      <div class="ux-arr">→</div>
+      <div class="ux-step"><div class="us-label">Approve</div><div class="us-val">Chained Sign-off</div></div>
+      <div class="ux-arr">→</div>
+      <div class="ux-step"><div class="us-label">Export</div><div class="us-val">DOCX / PDF</div></div>
+    </div>
+  </div>
+
+  <!-- SLIDE 11: PRODUCTION READINESS -->
+  <div class="slide" id="s11">
+    <div class="slide-num">11 / 14</div>
+    <div class="label animate">Why MOAB is production ready</div>
+    <h2 class="animate">Production <span class="accent" style="color:#88aaff;">Readiness</span></h2>
+    <div class="prod-grid animate">
+      <div class="prod-section">
+        <h4>Code Quality</h4>
+        <div class="prod-item"><span class="pi">✓</span>~25,400 Python LOC, ~7,100 TypeScript LOC — 52 backend files, 14 frontend components</div>
+        <div class="prod-item"><span class="pi">✓</span>14 unit test modules + 4 standalone E2E test scripts + in-suite E2E tests</div>
+        <div class="prod-item"><span class="pi">✓</span>E2E Spot Quote BRD comparison test validates export quality against Winmore reference BRD</div>
+        <div class="prod-item"><span class="pi">✓</span>LangSmith tracing on every LLM call — full prompt/output/latency/token audit trail</div>
+        <div class="prod-item"><span class="pi">✓</span>OpenAPI/Swagger at /docs — all 30+ endpoints documented</div>
+        <div class="prod-item"><span class="pi">✓</span>All exports gated behind 9 hard blockers — HTTP 422 with blocker ID, never silent failures</div>
+      </div>
+      <div class="prod-section">
+        <h4>Reliability</h4>
+        <div class="prod-item"><span class="pi">✓</span>Canonical model is single source of truth — sections never re-parsed, zero data divergence</div>
+        <div class="prod-item"><span class="pi">✓</span>Normalization is idempotent — running it twice produces the same result, safe to run after every mutation</div>
+        <div class="prod-item"><span class="pi">✓</span>BRD Architect v3 synthesis path is in-memory — no database dependency for core synthesis</div>
+        <div class="prod-item"><span class="pi">✓</span>SSE streaming with heartbeats — client always knows synthesis state</div>
+        <div class="prod-item"><span class="pi">✓</span>Session resume: missing session (404) falls back to input phase — no broken states</div>
+        <div class="prod-item"><span class="pi">✓</span>React StrictMode active — all async effects have cleanup abort controllers</div>
+      </div>
+      <div class="prod-section">
+        <h4>Observability</h4>
+        <div class="prod-item"><span class="pi">✓</span>LangSmith: every LLM call traced — inputs, outputs, latency, token usage, failure traces</div>
+        <div class="prod-item"><span class="pi">✓</span>All BRD mutations logged: user identity + timestamp + change summary in audit_log</div>
+        <div class="prod-item"><span class="pi">✓</span>Export events logged with session_id + format + timestamp</div>
+        <div class="prod-item"><span class="pi">✓</span>Version snapshots persisted to PostgreSQL with named checkpoints</div>
+        <div class="prod-item"><span class="na">→</span>Prometheus + Grafana (roadmap: 1 month) — LLM cost, synthesis latency, validation failure rates</div>
+      </div>
+      <div class="prod-section">
+        <h4>Security</h4>
+        <div class="prod-item"><span class="pi">✓</span>Docker Compose orchestration with volume mounts — hot reload without image rebuild</div>
+        <div class="prod-item"><span class="pi">✓</span>OpenAI Enterprise DPA — API inputs not used for training</div>
+        <div class="prod-item"><span class="pi">✓</span>LLM can only mutate canonical model — no direct code execution, no file system access</div>
+        <div class="prod-item"><span class="pi">✓</span>Normalization always runs post-LLM — model integrity enforced regardless of LLM output</div>
+        <div class="prod-item"><span class="na">→</span>SSO OIDC + JWT + RBAC (roadmap: 1 month) — Okta, Azure AD, per-org BRD isolation</div>
+      </div>
+    </div>
+    <div class="infra-strip animate">
+      <div class="is-box dev"><div class="is-label">Current</div><div class="is-val">Docker Compose</div></div>
+      <div class="is-arr">→</div>
+      <div class="is-box prod"><div class="is-label">Target</div><div class="is-val">Kubernetes + HPA</div></div>
+      <div class="is-arr">+</div>
+      <div class="is-box prod"><div class="is-label">Database</div><div class="is-val">RDS PostgreSQL</div></div>
+      <div class="is-arr">+</div>
+      <div class="is-box prod"><div class="is-label">Object Storage</div><div class="is-val">S3 + SSE-KMS</div></div>
+      <div class="is-arr">+</div>
+      <div class="is-box prod"><div class="is-label">Secrets</div><div class="is-val">AWS Secrets Manager</div></div>
+      <div class="is-arr">+</div>
+      <div class="is-box prod"><div class="is-label">Monitoring</div><div class="is-val">Prometheus + Grafana</div></div>
+    </div>
+  </div>
+
+  <!-- SLIDE 12: MOAB → CTRLAGENT DOWNSTREAM -->
+  <div class="slide" id="s12">
+    <div class="slide-num">12 / 14</div>
+    <div class="label animate">How MOAB unlocks every downstream service</div>
+    <h2 class="animate">MOAB → <span class="accent4">CtrlAgent</span> Handoff Chain</h2>
+    <div class="handoff-flow animate">
+      <div class="hf-row">
+        <div class="hf-box moab-box">
+          <div class="hb-label">MOAB Output</div>
+          <h5>Maker 1.0-Compliant BRD (DOCX/PDF/JSON)</h5>
+          <p>Entities with UUID PKs, FK constraints, audit fields · Agents with capabilities/constraints/tool ownership · Tools with snake_case names, approved verbs, DTO alignment · 4–7 goals · Contract view JSON</p>
+        </div>
+        <div class="hf-arr">→</div>
+        <div class="hf-box ctrl-box">
+          <div class="hb-label">solution-service:50060</div>
+          <h5>UploadDocument → GenerateSolution → ExtractComponents</h5>
+          <p>Parses BRD → extracts Goals, Entities, APIs, Tools, Agents into solution_db. Triggers SOR schema creation, graph seeding, and agent config deployment.</p>
+        </div>
+      </div>
+      <div class="hf-row">
+        <div class="hf-box ctrl-box">
+          <div class="hb-label">maker-service:50180</div>
+          <h5>MakerChatService — LangGraph extraction pipeline</h5>
+          <p>requirements_extractor → entity_generator → relationship_mapper → tool_generator → agent_generator → validator → integration_generator → dashboard_generator → deployment via sor-service + agent-service</p>
+        </div>
+        <div class="hf-arr">→</div>
+        <div class="hf-box ctrl-box">
+          <div class="hb-label">runtime services</div>
+          <h5>Live AI Application Running</h5>
+          <p>multi-agent-service:50051 (LangGraph agent execution) · agent-service:50052 (agent configs) · mcp-tools:8000 (tool registry) · sor-service:9090 (dynamic schema DDL) · graph-service:50062 (Neo4j)</p>
+        </div>
+      </div>
+    </div>
+    <div class="services-grid animate">
+      <div class="svc-card">
+        <div class="svc-name">sor-service</div>
+        <div class="svc-port">:9090 gRPC · :8005 REST</div>
+        <p>Creates PostgreSQL tables dynamically from MOAB entity definitions. Dynamic multi-tenant schema management.</p>
+      </div>
+      <div class="svc-card">
+        <div class="svc-name">agent-service</div>
+        <div class="svc-port">:50052 gRPC</div>
+        <p>Stores agent configs, LLM settings, capabilities, constraints built from MOAB agent definitions.</p>
+      </div>
+      <div class="svc-card">
+        <div class="svc-name">mcp-tools</div>
+        <div class="svc-port">:8000 HTTP/SSE</div>
+        <p>Registers MOAB-defined tools as FastMCP endpoints callable by multi-agent-service at runtime.</p>
+      </div>
+      <div class="svc-card">
+        <div class="svc-name">graph-service</div>
+        <div class="svc-port">:50062 gRPC</div>
+        <p>Seeds Neo4j with MOAB FK relationships, entity component graph, goal-agent-tool traceability.</p>
+      </div>
+    </div>
+    <div class="handoff-note animate">
+      <strong>The invariant:</strong> If MOAB produces a non-compliant BRD — wrong PK names, invalid verb prefixes, missing FK constraints, wrong DTO alignment — every downstream CtrlAgent service (maker-service extraction, sor-service DDL, mcp-tools registration, graph-service seeding) produces incorrect or incomplete output. MOAB's 3-layer validation + 9 hard export blockers prevent this from ever reaching downstream.
+    </div>
+  </div>
+
+  <!-- SLIDE 13: BEFORE vs AFTER -->
+  <div class="slide" id="s13">
+    <div class="slide-num">13 / 14</div>
+    <div class="label animate">End-to-end transformation</div>
+    <h2 class="animate">Manual BRD Authoring <span class="accent3">vs</span> MOAB</h2>
+    <div class="compare animate">
+      <div class="compare-col bad">
+        <h3>Without MOAB</h3>
+        <div class="compare-item"><span class="ci" style="color:var(--fail);">✗</span>2–4 weeks from requirements intake to first BRD draft — CtrlAgent deployment blocked</div>
+        <div class="compare-item"><span class="ci" style="color:var(--fail);">✗</span>Maker 1.0 rules on a Confluence page — out of date within weeks, not enforced</div>
+        <div class="compare-item"><span class="ci" style="color:var(--fail);">✗</span>BAs don't know UUID PK naming, verb prefix rules, DTO field alignment constraints</div>
+        <div class="compare-item"><span class="ci" style="color:var(--fail);">✗</span>maker-service silently produces 3 tools instead of 76 — no useful error message</div>
+        <div class="compare-item"><span class="ci" style="color:var(--fail);">✗</span>Wrong FK names break graph-service Neo4j seeding silently</div>
+        <div class="compare-item"><span class="ci" style="color:var(--fail);">✗</span>No traceability between source requirements and BRD entities/tools</div>
+        <div class="compare-item"><span class="ci" style="color:var(--fail);">✗</span>Each analyst writes BRDs differently — inconsistent tool/entity naming downstream</div>
+        <div class="compare-item"><span class="ci" style="color:var(--fail);">✗</span>Standard changes need Confluence edit + Slack + hoping developers read it</div>
+        <div class="compare-item"><span class="ci" style="color:var(--fail);">✗</span>No version history, no revision diff, no approval workflow</div>
+        <div class="compare-item"><span class="ci" style="color:var(--fail);">✗</span>Non-compliant BRD exports break CtrlAgent pipeline — discovered at deployment time</div>
+      </div>
+      <div class="compare-col good">
+        <h3>With MOAB</h3>
+        <div class="compare-item"><span class="ci" style="color:var(--pass);">✓</span>Full BRD synthesis in &lt;10 minutes — CtrlAgent deployment unblocked the same hour</div>
+        <div class="compare-item"><span class="ci" style="color:var(--pass);">✓</span>Maker 1.0 rules in BRDContract singleton — version-controlled, enforced in every LLM call</div>
+        <div class="compare-item"><span class="ci" style="color:var(--pass);">✓</span>Normalization auto-enforces UUID PKs, FK naming, verb prefixes — no BA expertise needed</div>
+        <div class="compare-item"><span class="ci" style="color:var(--pass);">✓</span>apply_deterministic_fix in P6 auto-generates full CRUD tool set — 76 tools not 3</div>
+        <div class="compare-item"><span class="ci" style="color:var(--pass);">✓</span>FK naming enforced by E2.5 normalization — graph-service seeding always correct</div>
+        <div class="compare-item"><span class="ci" style="color:var(--pass);">✓</span>Canonical model is single source of truth — every section traceable to typed fields</div>
+        <div class="compare-item"><span class="ci" style="color:var(--pass);">✓</span>Every BRD uses identical rules — consistent entity/tool naming across all deployments</div>
+        <div class="compare-item"><span class="ci" style="color:var(--pass);">✓</span>Rule change = code commit — deployed and enforced in all future BRDs instantly</div>
+        <div class="compare-item"><span class="ci" style="color:var(--pass);">✓</span>Named version snapshots, revision timeline, chained approval workflow built in</div>
+        <div class="compare-item"><span class="ci" style="color:var(--pass);">✓</span>9 hard blockers prevent non-compliant export — HTTP 422 with specific blocker ID, never silent</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 14: METRICS + ROADMAP -->
+  <div class="slide" id="s14">
+    <div class="slide-num">14 / 14</div>
+    <div class="label animate">Current state + what's next</div>
+    <h2 class="animate">Results &amp; <span class="accent">Roadmap</span></h2>
+    <div class="metrics-row animate">
+      <div class="metric">
+        <div class="m-val">&lt;10m</div>
+        <div class="m-label">Full Maker 1.0-compliant BRD from source upload to export</div>
+      </div>
+      <div class="metric">
+        <div class="m-val">3</div>
+        <div class="m-label">Validation layers running on every synthesis and chat mutation</div>
+      </div>
+      <div class="metric">
+        <div class="m-val">17</div>
+        <div class="m-label">Automated compliance checks — 9 of which block non-compliant exports</div>
+      </div>
+      <div class="metric">
+        <div class="m-val">0</div>
+        <div class="m-label">Confluence edits needed when Maker 1.0 standards change</div>
+      </div>
+    </div>
+    <div class="roadmap animate">
+      <div class="roadmap-item now">
+        <div class="phase">Now — Done</div>
+        <h4>WYSIWYG Section Editing</h4>
+        <p>Entity table row add/delete, per-section override system, section override persistence with resume support.</p>
+      </div>
+      <div class="roadmap-item now">
+        <div class="phase">Now — Done</div>
+        <h4>Validation UI Cleanup</h4>
+        <p>Per-check issue list with affected objects, human-in-loop validation (no one-click fix), clean audit panel.</p>
+      </div>
+      <div class="roadmap-item now">
+        <div class="phase">Now — Done</div>
+        <h4>Synthesis Stability</h4>
+        <p>apply_deterministic_fix restored — P6 CRUD tool generation working. Tool count scales correctly with entity count.</p>
+      </div>
+      <div class="roadmap-item soon">
+        <div class="phase">Soon — 1 month</div>
+        <h4>SSO + Multi-Tenant Auth</h4>
+        <p>OIDC integration with Keycloak (same as CtrlAgent auth-service). JWT session binding. Per-org BRD isolation. RBAC: Viewer / Editor / Admin.</p>
+      </div>
+      <div class="roadmap-item soon">
+        <div class="phase">Soon — 1 month</div>
+        <h4>Prometheus + Grafana</h4>
+        <p>LLM cost tracking per session, synthesis phase latency, validation failure rates, export volume. Alerts on quality degradation.</p>
+      </div>
+      <div class="roadmap-item later">
+        <div class="phase">Later — 3 months</div>
+        <h4>Kubernetes + Production Deploy</h4>
+        <p>Migrate from Docker Compose to K8s with HPA. RDS PostgreSQL, S3 document storage, managed Redis. 99.9% availability SLA target.</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- NAVIGATION -->
+<nav class="nav">
+  <button id="prev">←</button>
+  <div class="dot-track" id="dots"></div>
+  <span class="slide-counter" id="counter">1 / 14</span>
+  <button id="next">→</button>
+</nav>
+
+<div class="key-hint">← → arrow keys to navigate</div>
+
+<script>
+  const slides = document.querySelectorAll('.slide');
+  const counter = document.getElementById('counter');
+  const dotsEl = document.getElementById('dots');
+  let current = 0;
+
+  slides.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i === 0 ? ' active' : '');
+    dotsEl.appendChild(d);
+  });
+
+  const dots = document.querySelectorAll('.dot');
+
+  function go(n) {
+    slides[current].classList.remove('active');
+    slides[current].classList.add('exit');
+    setTimeout(() => slides[current].classList.remove('exit'), 350);
+    dots[current].classList.remove('active');
+
+    current = (n + slides.length) % slides.length;
+
+    slides[current].classList.add('active');
+    dots[current].classList.add('active');
+    counter.textContent = (current + 1) + ' / ' + slides.length;
+  }
+
+  document.getElementById('next').onclick = () => go(current + 1);
+  document.getElementById('prev').onclick = () => go(current - 1);
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') go(current + 1);
+    if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   go(current - 1);
+  });
+</script>
+</body>
+</html>
